@@ -3,6 +3,7 @@
 Plataforma de agendamento para negócios de serviços, com várias empresas na mesma base, reservas que nunca se sobrepõem e lembretes processados em fila.
 
 ## O que o projeto mostra
+
 - **Várias empresas na mesma API:** cada requisição carrega o contexto da organização e os dados ficam isolados por empresa.
 - **Reservas sem conflito:** a regra fica no próprio PostgreSQL, com uma exclusion constraint (`EXCLUDE USING gist`), e há testes de concorrência.
 - **Filas:** reservas novas geram lembretes por outbox, publicados por um dispatcher e consumidos por um worker separado com Redis.
