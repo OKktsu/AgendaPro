@@ -1,24 +1,13 @@
 # AgendaPro
 
-## Filas: Redis e worker
+Plataforma de agendamento para negócios de serviços, com várias empresas na mesma base, reservas que nunca se sobrepõem e lembretes processados em fila.
 
-A fundação das filas já está disponível. Consulte
-[o guia de execução e testes](docs/queues-foundation.md) para iniciar o Redis,
-o worker separado da API e um trabalho de demonstração.
-
-As reservas novas também geram pedidos duráveis de lembretes, com processamento
-simulado (sem envio externo). Veja [o guia de lembretes](docs/appointment-reminders.md).
-
-Dispatcher e consumidor agora são processos independentes. Em terminais separados,
-execute `npm run dispatcher:dev` e `npm run worker:dev`; `npm run dev` continua
-iniciando somente API e frontend. Após `npm run build -w backend`, use
-`npm run dispatcher:start` e `npm run worker:start`.
-
-Migração: `worker:dev` não publica mais o outbox nem consome a demonstração probe.
-Para esta última, use `npm run worker:probe:dev` (ou `worker:probe:start` após build)
-e `npm run queue:probe`. Nenhum desses comandos altera a configuração do Docker.
-
-AgendaPro é uma plataforma de agendamento para negócios de serviços. Esta primeira entrega fornece uma base local reproduzível, pronta para a evolução de empresas, equipe e reservas.
+## O que o projeto mostra
+- **Várias empresas na mesma API:** cada requisição carrega o contexto da organização e os dados ficam isolados por empresa.
+- **Reservas sem conflito:** a regra fica no próprio PostgreSQL, com uma exclusion constraint (`EXCLUDE USING gist`), e há testes de concorrência.
+- **Filas:** reservas novas geram lembretes por outbox, publicados por um dispatcher e consumidos por um worker separado com Redis.
+- **Login:** e-mail e senha ou Google (OAuth 2.0 / OpenID Connect).
+- **Qualidade:** testes com Vitest usando PostgreSQL e Redis reais, ESLint, Prettier e CI no GitHub Actions.
 
 ## Stack
 
@@ -90,6 +79,24 @@ npm test
 npm run build
 npm run format:check
 ```
+
+## Filas: Redis e worker
+
+A fundação das filas já está disponível. Consulte
+[o guia de execução e testes](docs/queues-foundation.md) para iniciar o Redis,
+o worker separado da API e um trabalho de demonstração.
+
+As reservas novas também geram pedidos duráveis de lembretes, com processamento
+simulado (sem envio externo). Veja [o guia de lembretes](docs/appointment-reminders.md).
+
+Dispatcher e consumidor agora são processos independentes. Em terminais separados,
+execute `npm run dispatcher:dev` e `npm run worker:dev`; `npm run dev` continua
+iniciando somente API e frontend. Após `npm run build -w backend`, use
+`npm run dispatcher:start` e `npm run worker:start`.
+
+Migração: `worker:dev` não publica mais o outbox nem consome a demonstração probe.
+Para esta última, use `npm run worker:probe:dev` (ou `worker:probe:start` após build)
+e `npm run queue:probe`. Nenhum desses comandos altera a configuração do Docker.
 
 ## Merge automático após CI
 
