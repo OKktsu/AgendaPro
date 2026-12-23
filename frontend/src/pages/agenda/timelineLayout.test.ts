@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Appointment } from '../../types/api.js';
-import { formatWorkload, getHourRange, getMinuteOfDay, layoutBlocks } from './dayTimeline.js';
+import { formatWorkload, getHourRange, getMinuteOfDay, layoutBlocks } from './timelineLayout.js';
 
 function appointment(id: string, start: string, end: string, endDay = '24'): Appointment {
   return {

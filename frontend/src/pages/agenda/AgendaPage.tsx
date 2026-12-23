@@ -30,7 +30,7 @@ import {
 import { getInitials, toneByIndex } from '../../utils/tone.js';
 import { CancelAppointmentModal } from './CancelAppointmentModal.js';
 import { DayTimeline, type TimelineColumn } from './DayTimeline.js';
-import { formatWorkload } from './dayTimeline.js';
+import { formatWorkload } from './timelineLayout.js';
 import { NewAppointmentModal } from './NewAppointmentModal.js';
 
 const SESSION_VIEW_MODE_KEY = 'agendapro_agenda_view_mode';

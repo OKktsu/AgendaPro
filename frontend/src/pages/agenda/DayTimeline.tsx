@@ -8,7 +8,7 @@ import {
   getAppointmentDateString,
 } from '../../utils/formatters.js';
 import { getInitials } from '../../utils/tone.js';
-import { getHourRange, getMinuteOfDay, layoutBlocks } from './dayTimeline.js';
+import { getHourRange, getMinuteOfDay, layoutBlocks } from './timelineLayout.js';
 
 export interface TimelineColumn {
   id: string;
