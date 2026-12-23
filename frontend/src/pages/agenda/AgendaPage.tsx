@@ -67,6 +67,7 @@ export const AgendaPage: React.FC = () => {
 
   const weekStart = getWeekStart(selectedDate);
   const latestLoad = useRef(0);
+  const [reloadCount, setReloadCount] = useState(0);
 
   // Clientes, equipe e serviços: uma vez por abertura da tela.
   useEffect(() => {
@@ -111,7 +112,7 @@ export const AgendaPage: React.FC = () => {
       }
     }
     loadWeek();
-  }, [weekStart]);
+  }, [weekStart, reloadCount]);
 
   const handleViewModeChange = (mode: 'DAY' | 'WEEK') => {
     setViewMode(mode);
@@ -245,6 +246,8 @@ export const AgendaPage: React.FC = () => {
 
   const handleAppointmentCreated = (newAppointment: Appointment) => {
     setAppointments((prev) => [...prev, newAppointment]);
+    // Uma busca iniciada antes da reserva não a contém e a apagaria da lista ao responder.
+    if (isLoading) setReloadCount((count) => count + 1);
     // Mostra a reserva criada mesmo que a data escolhida no formulário seja outra.
     setSelectedDate(getAppointmentDateString(newAppointment.startsAt));
     setSelectedProfessionalFilter((current) =>
