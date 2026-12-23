@@ -7,7 +7,7 @@ import type {
   Service,
   Weekday,
 } from '@prisma/client';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { buildApp } from '../app.js';
 import { signJwt, type AuthenticatedUser } from '../auth/jwt.js';
@@ -77,6 +77,14 @@ function createInMemoryAvailabilityDb(): AvailabilityDatabase & {
     },
   };
 }
+
+// Os cenários usam datas fixas de setembro de 2026; só o relógio é simulado, não os timers.
+beforeAll(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-09-01T12:00:00-03:00') });
+});
+afterAll(() => {
+  vi.useRealTimers();
+});
 
 describe('Rotas de Disponibilidade (GET /availability)', () => {
   const apps = new Set<ReturnType<typeof buildApp>>();
@@ -502,6 +510,7 @@ describe('Rotas de Disponibilidade (GET /availability)', () => {
       startsAt: new Date('2026-09-23T10:00:00-03:00'),
       endsAt: new Date('2026-09-23T10:45:00-03:00'),
       status: 'SCHEDULED',
+      priceInCents: 5000,
       createdAt: new Date(),
       updatedAt: new Date(),
     });

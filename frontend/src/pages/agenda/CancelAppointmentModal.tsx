@@ -3,7 +3,12 @@ import { Button } from '../../components/common/Button.js';
 import { ClockIcon } from '../../components/common/Icons.js';
 import { Modal } from '../../components/common/Modal.js';
 import type { Appointment, Customer, ProfessionalWithServices, Service } from '../../types/api.js';
-import { formatCurrency, formatDateDisplay, formatTimeRange } from '../../utils/formatters.js';
+import {
+  formatCurrency,
+  formatDateDisplay,
+  formatTimeRange,
+  getAppointmentDateString,
+} from '../../utils/formatters.js';
 
 interface CancelAppointmentModalProps {
   isOpen: boolean;
@@ -28,7 +33,7 @@ export const CancelAppointmentModal: React.FC<CancelAppointmentModalProps> = ({
 }) => {
   if (!isOpen || !appointment) return null;
 
-  const datePart = appointment.startsAt.split('T')[0];
+  const datePart = getAppointmentDateString(appointment.startsAt);
 
   return (
     <Modal
@@ -46,8 +51,7 @@ export const CancelAppointmentModal: React.FC<CancelAppointmentModalProps> = ({
           <div className="cancel-summary-row">
             <span className="cancel-summary-label">Serviço</span>
             <span className="cancel-summary-value font-semibold">
-              {service?.name || 'Serviço'}
-              {service ? ` · ${formatCurrency(service.priceInCents)}` : ''}
+              {service?.name || 'Serviço'} · {formatCurrency(appointment.priceInCents)}
             </span>
           </div>
 

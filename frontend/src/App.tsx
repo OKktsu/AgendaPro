@@ -8,6 +8,7 @@ import { AgendaPage } from './pages/agenda/AgendaPage.js';
 import { CustomersPage } from './pages/customers/CustomersPage.js';
 import { ServicesPage } from './pages/services/ServicesPage.js';
 import { TeamPage } from './pages/team/TeamPage.js';
+import { HistoryPage } from './pages/history/HistoryPage.js';
 import { OrganizationSelectionPage } from './pages/auth/OrganizationSelectionPage.js';
 
 const MainRouter: React.FC = () => {
@@ -36,6 +37,7 @@ const MainRouter: React.FC = () => {
       {activeTab === 'customers' && <CustomersPage />}
       {activeTab === 'services' && <ServicesPage />}
       {activeTab === 'team' && <TeamPage />}
+      {activeTab === 'history' && <HistoryPage />}
     </AppLayout>
   );
 };

@@ -44,6 +44,10 @@ function createInMemoryCatalogDb(): CatalogDatabase & {
           null
         );
       },
+      update: async ({ where, data }: Prisma.ServiceUpdateArgs) => {
+        const item = services.find((s) => s.id === where.id)!;
+        return Object.assign(item, data);
+      },
     },
     professional: {
       create: async ({ data }: Prisma.ProfessionalCreateArgs) => {
@@ -81,6 +85,10 @@ function createInMemoryCatalogDb(): CatalogDatabase & {
           ) ?? null
         );
       },
+      update: async ({ where, data }: Prisma.ProfessionalUpdateArgs) => {
+        const item = professionals.find((p) => p.id === where.id)!;
+        return Object.assign(item, data);
+      },
     },
     professionalService: {
       upsert: async ({ where, create }: Prisma.ProfessionalServiceUpsertArgs) => {
@@ -97,6 +105,14 @@ function createInMemoryCatalogDb(): CatalogDatabase & {
           professionalServices.push(existing);
         }
         return existing;
+      },
+      deleteMany: async ({ where }: Prisma.ProfessionalServiceDeleteManyArgs) => {
+        const index = professionalServices.findIndex(
+          (ps) => ps.professionalId === where?.professionalId && ps.serviceId === where?.serviceId,
+        );
+        if (index < 0) return { count: 0 };
+        professionalServices.splice(index, 1);
+        return { count: 1 };
       },
     },
   };
@@ -490,5 +506,98 @@ describe('Rotas de Catálogo e Equipe', () => {
 
     expect(res.statusCode).toBe(400);
     expect(res.json().message).toMatch(/parâmetros.*inválidos/i);
+  });
+
+  describe('edição do catálogo e da equipe', () => {
+    async function setup() {
+      const catalogDb = createInMemoryCatalogDb();
+      const app = buildApp({ jwtSecret, catalogDatabase: catalogDb });
+      apps.add(app);
+      const send = (
+        user: AuthenticatedUser,
+        method: 'POST' | 'PATCH' | 'DELETE',
+        url: string,
+        payload?: object,
+      ) =>
+        app.inject({
+          method,
+          url,
+          payload,
+          headers: { authorization: `Bearer ${signJwt(user, jwtSecret)}` },
+        });
+      const service = (
+        await send(ownerA, 'POST', '/services', {
+          name: 'Corte',
+          durationMinutes: 45,
+          priceInCents: 5000,
+        })
+      ).json().service as Service;
+      const professional = (await send(ownerA, 'POST', '/professionals', { name: 'Ana' })).json()
+        .professional as Professional;
+      return { catalogDb, send, service, professional };
+    }
+
+    it('OWNER altera somente os campos enviados do serviço', async () => {
+      const { send, service } = await setup();
+      const response = await send(ownerA, 'PATCH', `/services/${service.id}`, {
+        priceInCents: 6500,
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(response.json().service).toMatchObject({
+        name: 'Corte',
+        durationMinutes: 45,
+        priceInCents: 6500,
+        active: true,
+      });
+    });
+
+    it('OWNER renomeia e desativa um profissional', async () => {
+      const { send, professional } = await setup();
+      const response = await send(ownerA, 'PATCH', `/professionals/${professional.id}`, {
+        name: 'Ana Beatriz',
+        active: false,
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(response.json().professional).toMatchObject({ name: 'Ana Beatriz', active: false });
+    });
+
+    it('OWNER desvincula um serviço e uma segunda tentativa retorna 404', async () => {
+      const { catalogDb, send, service, professional } = await setup();
+      const url = `/professionals/${professional.id}/services/${service.id}`;
+      await send(ownerA, 'POST', url);
+      expect(catalogDb.professionalServices).toHaveLength(1);
+
+      expect((await send(ownerA, 'DELETE', url)).statusCode).toBe(200);
+      expect(catalogDb.professionalServices).toHaveLength(0);
+      expect((await send(ownerA, 'DELETE', url)).statusCode).toBe(404);
+    });
+
+    it('STAFF não edita e outra empresa não encontra os registros', async () => {
+      const { catalogDb, send, service, professional } = await setup();
+      const link = `/professionals/${professional.id}/services/${service.id}`;
+      await send(ownerA, 'POST', link);
+
+      for (const [method, url, body] of [
+        ['PATCH', `/services/${service.id}`, { name: 'Invadido' }],
+        ['PATCH', `/professionals/${professional.id}`, { name: 'Invadido' }],
+        ['DELETE', link, undefined],
+      ] as const) {
+        expect((await send(staffA, method, url, body)).statusCode).toBe(403);
+        expect((await send(ownerB, method, url, body)).statusCode).toBe(404);
+      }
+      expect(catalogDb.services[0].name).toBe('Corte');
+      expect(catalogDb.professionals[0].name).toBe('Ana');
+      expect(catalogDb.professionalServices).toHaveLength(1);
+    });
+
+    it.each([{}, { priceInCents: -1 }, { name: '  ' }, { organizationId: ownerB.organizationId }])(
+      'rejeita atualização inválida de serviço: %j',
+      async (body) => {
+        const { send, service } = await setup();
+        expect((await send(ownerA, 'PATCH', `/services/${service.id}`, body)).statusCode).toBe(400);
+      },
+    );
   });
 });

@@ -1,6 +1,7 @@
 ﻿import type { Prisma, Professional, ProfessionalWorkSchedule, Weekday } from '@prisma/client';
 import { z } from 'zod';
 
+import { inTransaction, recordChange, type Actor, type AuditWriter } from '../audit/audit-log.js';
 import { prisma } from '../database/prisma.js';
 
 export const WEEKDAYS = [
@@ -14,6 +15,20 @@ export const WEEKDAYS = [
 ] as const;
 
 export type { Weekday };
+
+const WEEKDAY_LABELS: Record<Weekday, string> = {
+  MONDAY: 'segunda-feira',
+  TUESDAY: 'terça-feira',
+  WEDNESDAY: 'quarta-feira',
+  THURSDAY: 'quinta-feira',
+  FRIDAY: 'sexta-feira',
+  SATURDAY: 'sábado',
+  SUNDAY: 'domingo',
+};
+
+function describeShift(shift: { weekday: Weekday; startTime: string; endTime: string }) {
+  return `${WEEKDAY_LABELS[shift.weekday]}, ${shift.startTime} às ${shift.endTime}`;
+}
 
 const weekdayAliasMap: Record<string, Weekday> = {
   monday: 'MONDAY',
@@ -131,7 +146,8 @@ export function isTimeOverlapping(
   return slot1.startTime < slot2.endTime && slot2.startTime < slot1.endTime;
 }
 
-export type WorkScheduleDatabase = {
+export type WorkScheduleDatabase = AuditWriter & {
+  $transaction?: <T>(fn: (tx: WorkScheduleDatabase) => Promise<T>) => Promise<T>;
   professional: {
     findFirst: (args: Prisma.ProfessionalFindFirstArgs) => Promise<Professional | null>;
   };
@@ -152,6 +168,7 @@ export async function createWorkSchedule(
   professionalId: string,
   organizationId: string,
   db: WorkScheduleDatabase = prisma,
+  actor?: Actor,
 ) {
   const professional = await db.professional.findFirst({
     where: {
@@ -184,13 +201,25 @@ export async function createWorkSchedule(
     );
   }
 
-  return await db.professionalWorkSchedule.create({
-    data: {
-      professionalId,
-      weekday: input.weekday,
-      startTime: input.startTime,
-      endTime: input.endTime,
-    },
+  return await inTransaction(db, async (tx) => {
+    const schedule = await tx.professionalWorkSchedule.create({
+      data: {
+        professionalId,
+        weekday: input.weekday,
+        startTime: input.startTime,
+        endTime: input.endTime,
+      },
+    });
+    await recordChange(tx, {
+      organizationId,
+      actor,
+      action: 'UPDATED',
+      entity: 'PROFESSIONAL',
+      entityId: professionalId,
+      summary: professional.name,
+      changes: [{ field: 'workSchedule', from: null, to: describeShift(schedule) }],
+    });
+    return schedule;
   });
 }
 
@@ -222,6 +251,7 @@ export async function deleteWorkSchedule(
   id: string,
   organizationId: string,
   db: WorkScheduleDatabase = prisma,
+  actor?: Actor,
 ) {
   const schedule = await db.professionalWorkSchedule.findFirst({
     where: { id },
@@ -242,7 +272,19 @@ export async function deleteWorkSchedule(
     throw new NotFoundError('Horário de trabalho não encontrado na organização.');
   }
 
-  return await db.professionalWorkSchedule.delete({
-    where: { id },
+  return await inTransaction(db, async (tx) => {
+    const removed = await tx.professionalWorkSchedule.delete({
+      where: { id },
+    });
+    await recordChange(tx, {
+      organizationId,
+      actor,
+      action: 'UPDATED',
+      entity: 'PROFESSIONAL',
+      entityId: professional.id,
+      summary: professional.name,
+      changes: [{ field: 'workSchedule', from: describeShift(schedule), to: null }],
+    });
+    return removed;
   });
 }

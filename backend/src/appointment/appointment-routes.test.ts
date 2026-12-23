@@ -39,6 +39,7 @@ function makeAppointment(organizationId: string = organizationA): Appointment {
     startsAt: new Date('2026-09-24T13:00:00.000Z'),
     endsAt: new Date('2026-09-24T13:45:00.000Z'),
     status: 'SCHEDULED',
+    priceInCents: 5000,
     createdAt: new Date('2026-09-24T10:00:00.000Z'),
     updatedAt: new Date('2026-09-24T10:00:00.000Z'),
   };

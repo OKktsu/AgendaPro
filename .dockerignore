@@ -4,5 +4,5 @@ backend/node_modules/
 frontend/dist/
 backend/dist/
 .git/
-.env
+**/.env
 coverage/

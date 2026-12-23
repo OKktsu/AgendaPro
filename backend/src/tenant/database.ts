@@ -1,3 +1,4 @@
+import type { AuditLogDatabase } from '../audit/audit-log.js';
 import type { CatalogDatabase } from '../catalog/catalog.js';
 import type { CustomerDatabase } from '../appointment/customer.js';
 import type { AppointmentDatabase } from '../appointment/appointment.js';
@@ -12,7 +13,8 @@ export type TenantDatabase = Pick<PrismaClient, '$queryRaw'> &
   CustomerDatabase &
   AppointmentDatabase &
   WorkScheduleDatabase &
-  AvailabilityDatabase & { $disconnect(): Promise<void> };
+  AvailabilityDatabase &
+  AuditLogDatabase & { $disconnect(): Promise<void> };
 
 export type TenantDatabaseResolver = {
   resolve(context: TenantContext): Promise<TenantDatabase>;

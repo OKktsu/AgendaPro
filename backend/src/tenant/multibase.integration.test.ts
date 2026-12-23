@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { PrismaClient as TenantPrismaClient } from '@prisma/client';
 import type { PrismaClient as AccountsPrismaClient } from '@agendapro/accounts-client';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -287,6 +288,7 @@ describe.runIf(labOnline)('Testes de Integração Multi-Banco (PostgreSQL Dedica
           startsAt: startsAt1,
           endsAt: endsAt1,
           status: 'SCHEDULED',
+          priceInCents: 5000,
         },
       });
       expect(aptA1.id).toBeDefined();
@@ -305,6 +307,7 @@ describe.runIf(labOnline)('Testes de Integração Multi-Banco (PostgreSQL Dedica
             startsAt: startsAtOverlapping,
             endsAt: endsAtOverlapping,
             status: 'SCHEDULED',
+            priceInCents: 5000,
           },
         }),
       ).rejects.toThrow(/no_overlapping_scheduled_appointments|exclusion|conflict|P2002|P2010/i);
@@ -319,6 +322,7 @@ describe.runIf(labOnline)('Testes de Integração Multi-Banco (PostgreSQL Dedica
           startsAt: startsAt1,
           endsAt: endsAt1,
           status: 'SCHEDULED',
+          priceInCents: 5000,
         },
       });
       expect(aptB1.id).toBeDefined();
@@ -335,7 +339,7 @@ describe.runIf(labOnline)('Testes de Integração Multi-Banco (PostgreSQL Dedica
       try {
         const tokenA = signJwt(
           {
-            id: 'user-a',
+            id: randomUUID(),
             organizationId: orgAId,
             role: 'OWNER',
             name: 'Proprietário A',
@@ -346,7 +350,7 @@ describe.runIf(labOnline)('Testes de Integração Multi-Banco (PostgreSQL Dedica
 
         const tokenB = signJwt(
           {
-            id: 'user-b',
+            id: randomUUID(),
             organizationId: orgBId,
             role: 'OWNER',
             name: 'Proprietário B',
@@ -357,7 +361,7 @@ describe.runIf(labOnline)('Testes de Integração Multi-Banco (PostgreSQL Dedica
 
         const tokenC = signJwt(
           {
-            id: 'user-c',
+            id: randomUUID(),
             organizationId: orgCId,
             role: 'OWNER',
             name: 'Proprietário C',

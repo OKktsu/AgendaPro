@@ -6,6 +6,8 @@ import type { ReminderDatabases } from './reminders.js';
 /** Runtime de background: sem JWT fictício, sem conexão enviada pelo cliente. */
 export function createReminderDatabases(
   env: Record<string, string | undefined> = process.env,
+  /** Cliente já aberto pela API: evita um segundo pool no mesmo processo. */
+  sharedClient?: PrismaClient,
 ): ReminderDatabases {
   const mode = z.enum(['shared', 'dedicated']).parse(env.DATABASE_MODE ?? 'shared');
   const clients = new Map<string, PrismaClient>();
@@ -29,25 +31,31 @@ export function createReminderDatabases(
     }
   } else {
     if (!env.DATABASE_URL) throw new Error('Worker exige DATABASE_URL no modo compartilhado.');
-    clients.set('shared', new PrismaClient({ datasources: { db: { url: env.DATABASE_URL } } }));
+    clients.set(
+      'shared',
+      sharedClient ?? new PrismaClient({ datasources: { db: { url: env.DATABASE_URL } } }),
+    );
   }
   let closed = false;
   return {
     async organizations() {
       if (closed) throw new Error('Worker encerrado.');
-      const rows = accounts
-        ? await accounts.tenantDirectory.findMany({
-            where: { status: 'ACTIVE' },
-            select: { id: true },
-            take: 21,
-            orderBy: { id: 'asc' },
-          })
-        : await clients.get('shared')!.$queryRaw<
-            Array<{ id: string }>
-          >`SELECT "id" FROM "Organization" ORDER BY "id" LIMIT 21`;
+      if (!accounts) {
+        // Uma única conexão atende todas: basta visitar quem tem lembrete em aberto.
+        const open = await clients.get('shared')!.$queryRaw<Array<{ id: string }>>`
+          SELECT DISTINCT "organizationId" AS "id" FROM "ReminderOutbox"
+          WHERE "status" IN ('PENDING', 'QUEUED') ORDER BY "id"`;
+        return open.map((row) => row.id);
+      }
+      const rows = await accounts.tenantDirectory.findMany({
+        where: { status: 'ACTIVE' },
+        select: { id: true },
+        take: 21,
+        orderBy: { id: 'asc' },
+      });
       if (rows.length > 20)
         throw new Error(
-          'Worker demo suporta até 20 organizações; requer paginação antes de ampliar.',
+          'Modo dedicado suporta até 20 organizações por worker; requer gestão de conexões antes de ampliar.',
         );
       return rows.map((row) => row.id);
     },

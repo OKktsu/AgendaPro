@@ -6,8 +6,8 @@ A fundação das filas já está disponível. Consulte
 [o guia de execução e testes](docs/queues-foundation.md) para iniciar o Redis,
 o worker separado da API e um trabalho de demonstração.
 
-As reservas novas também geram pedidos duráveis de lembretes, com processamento
-simulado (sem envio externo). Veja [o guia de lembretes](docs/appointment-reminders.md).
+As reservas novas também geram pedidos duráveis de lembretes, enviados por e-mail quando
+o provedor está configurado e simulados caso contrário. Veja [o guia de lembretes](docs/appointment-reminders.md).
 
 Dispatcher e consumidor agora são processos independentes. Em terminais separados,
 execute `npm run dispatcher:dev` e `npm run worker:dev`; `npm run dev` continua
@@ -90,6 +90,36 @@ npm test
 npm run build
 npm run format:check
 ```
+
+## Configuração de produção
+
+Para publicar no Render, Vercel e Supabase, siga [o guia de publicação](docs/deploy.md).
+
+A imagem gerada pelo `Dockerfile` roda com `NODE_ENV=production` e recusa iniciar com
+configuração insegura. Variáveis da API, além de `DATABASE_URL`:
+
+| Variável           | Obrigatória                   | Uso                                                                         |
+| ------------------ | ----------------------------- | --------------------------------------------------------------------------- |
+| `JWT_SECRET`       | sim                           | Assina as sessões. Mínimo de 32 caracteres; gere com `openssl rand -hex 32` |
+| `CORS_ORIGIN`      | se o frontend é outro domínio | Origens do frontend, separadas por vírgula (ex.: `https://app.exemplo.com`) |
+| `TRUST_PROXY`      | se há proxy na frente         | Quantos proxies existem entre a internet e a API                            |
+| `GOOGLE_CLIENT_ID` | não                           | Habilita o login com Google                                                 |
+| `BREVO_API_KEY`    | para enviar lembretes         | Chave de API da Brevo                                                       |
+| `EMAIL_FROM`       | para enviar lembretes         | Remetente verificado na Brevo                                               |
+| `REMINDERS_IN_API` | não                           | `true` envia os lembretes pela própria API, sem Redis nem worker            |
+
+As rotas públicas de autenticação aceitam 10 tentativas por minuto por IP. Sem o
+`TRUST_PROXY` correto, todos os usuários atrás do proxy dividem o mesmo limite. A contagem
+fica na memória do processo: com várias instâncias da API, cada uma conta separadamente.
+
+Aplique as migrations com a mesma imagem, antes de iniciar a versão nova:
+
+```bash
+docker run --rm -e DATABASE_URL="$DATABASE_URL" -w /app/backend IMAGEM npx prisma migrate deploy
+```
+
+O frontend é estático (`frontend/dist`) e grava `VITE_API_URL` e `VITE_GOOGLE_CLIENT_ID`
+no momento do `npm run build`; mudar essas variáveis exige um novo build.
 
 ## Merge automático após CI
 
@@ -317,9 +347,15 @@ O frontend se comunica com a API Fastify centralizada. Para configurar o endere�
    - Acesse a aba **"Agenda"**.
    - Clique no botão **"+ Novo Agendamento"**.
    - Escolha a data, o cliente, o profissional e o serviço.
-   - O sistema consulta automaticamente a rota `GET /availability` e exibe os horários livres como botões de seleção rápida.
+   - O sistema consulta automaticamente a rota `GET /availability` e exibe os horários livres que ainda não começaram como botões de seleção rápida.
    - Selecione o horário desejado e clique em **"Confirmar Reserva"**.
    - Em caso de concorrência ou conflito simultâneo (`409 Conflict`), a interface exibirá a mensagem orientando a escolher outro horário disponível.
-7. **Cancelar Reserva**:
+7. **Manter Catálogo e Equipe** (somente proprietário):
+   - Use **"Editar"** em um serviço ou profissional para corrigir os dados ou desativá-lo.
+   - Inativos não recebem novas reservas; as reservas já marcadas continuam na agenda.
+8. **Consultar o Histórico** (somente proprietário):
+   - A aba **"Histórico"** mostra quem criou, alterou ou cancelou cada registro, com os valores antes e depois.
+   - Cada reserva guarda o preço da época: mudar o preço do serviço não altera reservas existentes.
+9. **Cancelar Reserva**:
    - Na lista da Agenda Diária, selecione o atendimento desejado para inspecionar os detalhes no painel lateral.
    - Clique em **"Cancelar Agendamento"** e confirme a operação. O slot será liberado instantaneamente.

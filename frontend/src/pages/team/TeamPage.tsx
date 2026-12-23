@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { professionalsApi, servicesApi } from '../../api/index.js';
 import { Alert } from '../../components/common/Alert.js';
 import { Button } from '../../components/common/Button.js';
@@ -6,16 +6,21 @@ import { EmptyState } from '../../components/common/EmptyState.js';
 import {
   BadgeIcon,
   ClockIcon,
+  CloseIcon,
+  EditIcon,
   PlusIcon,
   ScissorsIcon,
   TrashIcon,
 } from '../../components/common/Icons.js';
 import { Input } from '../../components/common/Input.js';
 import { Modal } from '../../components/common/Modal.js';
+import { useAuth } from '../../context/useAuth.js';
 import type { ProfessionalWithServices, Service, Weekday, WorkSchedule } from '../../types/api.js';
 import { getWeekdayLabel, WEEKDAY_LABELS } from '../../utils/formatters.js';
 
 export const TeamPage: React.FC = () => {
+  const { user } = useAuth();
+  const canEdit = user?.role === 'OWNER';
   const [professionals, setProfessionals] = useState<ProfessionalWithServices[]>([]);
   const [services, setServices] = useState<Service[]>([]);
   const [schedulesMap, setSchedulesMap] = useState<Record<string, WorkSchedule[]>>({});
@@ -25,7 +30,11 @@ export const TeamPage: React.FC = () => {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
-  // Modal 1: Novo Profissional
+  // Modal 1: Novo Profissional / Editar Profissional
+  const [editingProfessional, setEditingProfessional] = useState<ProfessionalWithServices | null>(
+    null,
+  );
+  const [professionalActive, setProfessionalActive] = useState(true);
   const [isProfessionalModalOpen, setIsProfessionalModalOpen] = useState(false);
   const [professionalName, setProfessionalName] = useState('');
   const [isSubmittingProf, setIsSubmittingProf] = useState(false);
@@ -46,7 +55,7 @@ export const TeamPage: React.FC = () => {
   const [endTime, setEndTime] = useState('18:00');
   const [isSubmittingSchedule, setIsSubmittingSchedule] = useState(false);
 
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
     setIsLoading(true);
     try {
       const [profsData, servicesData] = await Promise.all([
@@ -56,6 +65,9 @@ export const TeamPage: React.FC = () => {
 
       setProfessionals(profsData);
       setServices(servicesData);
+
+      // A API libera o expediente somente ao proprietário
+      if (!canEdit) return;
 
       // Carregar horários de cada profissional
       const schedulesObj: Record<string, WorkSchedule[]> = {};
@@ -76,11 +88,11 @@ export const TeamPage: React.FC = () => {
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [canEdit]);
 
   useEffect(() => {
     loadData();
-  }, []);
+  }, [loadData]);
 
   const getInitials = (name: string) => {
     const parts = name.trim().split(/\s+/);
@@ -88,27 +100,40 @@ export const TeamPage: React.FC = () => {
     return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
   };
 
-  // Criação de Profissional
-  const handleCreateProfessional = async (e: React.FormEvent) => {
+  const handleOpenProfessionalModal = (prof: ProfessionalWithServices | null) => {
+    setEditingProfessional(prof);
+    setProfessionalName(prof?.name ?? '');
+    setProfessionalActive(prof?.active ?? true);
+    setErrorMessage(null);
+    setIsProfessionalModalOpen(true);
+  };
+
+  // Criação e edição de Profissional
+  const handleSaveProfessional = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
     if (!professionalName.trim()) return;
 
     setIsSubmittingProf(true);
     try {
-      const created = await professionalsApi.create({
-        name: professionalName.trim(),
-        active: true,
-      });
-
-      setProfessionals((prev) => [...prev, { ...created, services: [] }]);
-      setSchedulesMap((prev) => ({ ...prev, [created.id]: [] }));
-      setSuccessMessage(`Profissional "${created.name}" cadastrado com sucesso!`);
+      const data = { name: professionalName.trim(), active: professionalActive };
+      if (editingProfessional) {
+        const updated = await professionalsApi.update(editingProfessional.id, data);
+        setProfessionals((prev) =>
+          prev.map((p) => (p.id === updated.id ? { ...p, ...updated } : p)),
+        );
+        setSuccessMessage(`Profissional "${updated.name}" atualizado com sucesso!`);
+      } else {
+        const created = await professionalsApi.create(data);
+        setProfessionals((prev) => [...prev, { ...created, services: [] }]);
+        setSchedulesMap((prev) => ({ ...prev, [created.id]: [] }));
+        setSuccessMessage(`Profissional "${created.name}" cadastrado com sucesso!`);
+      }
       setIsProfessionalModalOpen(false);
       setProfessionalName('');
     } catch (err: unknown) {
       const error = err as { message?: string };
-      setErrorMessage(error.message || 'Erro ao criar profissional.');
+      setErrorMessage(error.message || 'Erro ao salvar profissional.');
     } finally {
       setIsSubmittingProf(false);
     }
@@ -119,7 +144,7 @@ export const TeamPage: React.FC = () => {
     setSelectedProfessionalForService(prof);
     // Filtrar serviços que ainda não foram vinculados
     const linkedIds = new Set(prof.services?.map((s) => s.serviceId) || []);
-    const available = services.filter((s) => !linkedIds.has(s.id));
+    const available = services.filter((s) => s.active && !linkedIds.has(s.id));
     setSelectedServiceId(available[0]?.id || '');
     setErrorMessage(null);
     setIsAssignServiceModalOpen(true);
@@ -144,6 +169,36 @@ export const TeamPage: React.FC = () => {
       setErrorMessage(error.message || 'Erro ao vincular serviço.');
     } finally {
       setIsSubmittingAssign(false);
+    }
+  };
+
+  const handleUnassignService = async (
+    prof: ProfessionalWithServices,
+    serviceId: string,
+    serviceName: string,
+  ) => {
+    if (
+      !window.confirm(
+        `Desvincular "${serviceName}" de ${prof.name}? As reservas já marcadas continuam na agenda.`,
+      )
+    ) {
+      return;
+    }
+
+    setErrorMessage(null);
+    try {
+      await professionalsApi.unassignService(prof.id, serviceId);
+      setProfessionals((prev) =>
+        prev.map((p) =>
+          p.id === prof.id
+            ? { ...p, services: p.services?.filter((s) => s.serviceId !== serviceId) }
+            : p,
+        ),
+      );
+      setSuccessMessage('Serviço desvinculado com sucesso.');
+    } catch (err: unknown) {
+      const error = err as { message?: string };
+      setErrorMessage(error.message || 'Erro ao desvincular serviço.');
     }
   };
 
@@ -214,6 +269,20 @@ export const TeamPage: React.FC = () => {
     }
   };
 
+  const isAnyModalOpen = isProfessionalModalOpen || isAssignServiceModalOpen || isScheduleModalOpen;
+  const linkedServiceIds = new Set(
+    selectedProfessionalForService?.services?.map((s) => s.serviceId),
+  );
+  const linkableServices = services.filter((s) => s.active && !linkedServiceIds.has(s.id));
+  const errorAlert = errorMessage ? (
+    <Alert
+      type="error"
+      message={errorMessage}
+      onClose={() => setErrorMessage(null)}
+      className="mb-4"
+    />
+  ) : null;
+
   return (
     <div className="page-container">
       {/* Page Header */}
@@ -224,19 +293,17 @@ export const TeamPage: React.FC = () => {
             Gerencie os profissionais, serviços executados e suas jornadas semanais de atendimento.
           </p>
         </div>
-        <Button
-          type="button"
-          variant="primary"
-          onClick={() => {
-            setProfessionalName('');
-            setErrorMessage(null);
-            setIsProfessionalModalOpen(true);
-          }}
-          className="flex items-center gap-2"
-        >
-          <PlusIcon size={18} />
-          <span>Novo Profissional</span>
-        </Button>
+        {canEdit && (
+          <Button
+            type="button"
+            variant="primary"
+            onClick={() => handleOpenProfessionalModal(null)}
+            className="flex items-center gap-2"
+          >
+            <PlusIcon size={18} />
+            <span>Novo Profissional</span>
+          </Button>
+        )}
       </div>
 
       {/* Alerts */}
@@ -248,14 +315,7 @@ export const TeamPage: React.FC = () => {
           className="mb-4"
         />
       )}
-      {errorMessage && (
-        <Alert
-          type="error"
-          message={errorMessage}
-          onClose={() => setErrorMessage(null)}
-          className="mb-4"
-        />
-      )}
+      {!isAnyModalOpen && errorAlert}
 
       {/* Content */}
       {isLoading ? (
@@ -269,16 +329,11 @@ export const TeamPage: React.FC = () => {
           title="Nenhum profissional cadastrado"
           description="Cadastre os profissionais da equipe para definir horários de trabalho e receber agendamentos."
           action={
-            <Button
-              variant="primary"
-              onClick={() => {
-                setProfessionalName('');
-                setErrorMessage(null);
-                setIsProfessionalModalOpen(true);
-              }}
-            >
-              Cadastrar Primeiro Profissional
-            </Button>
+            canEdit && (
+              <Button variant="primary" onClick={() => handleOpenProfessionalModal(null)}>
+                Cadastrar Primeiro Profissional
+              </Button>
+            )
           }
         />
       ) : (
@@ -295,32 +350,47 @@ export const TeamPage: React.FC = () => {
                     <div className="team-avatar">{getInitials(prof.name)}</div>
                     <div>
                       <h3 className="team-name">{prof.name}</h3>
-                      <span className="team-badge">{prof.active ? 'Ativo' : 'Inativo'}</span>
+                      <span className={`team-badge ${prof.active ? '' : 'status-inactive'}`.trim()}>
+                        {prof.active ? 'Ativo' : 'Inativo'}
+                      </span>
                     </div>
                   </div>
 
-                  <div className="team-header-actions">
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => handleOpenAssignModal(prof)}
-                      className="flex items-center gap-1.5"
-                    >
-                      <ScissorsIcon size={16} />
-                      <span>Vincular Serviço</span>
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="primary"
-                      size="sm"
-                      onClick={() => handleOpenScheduleModal(prof)}
-                      className="flex items-center gap-1.5"
-                    >
-                      <PlusIcon size={16} />
-                      <span>Adicionar Horário</span>
-                    </Button>
-                  </div>
+                  {canEdit && (
+                    <div className="team-header-actions">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => handleOpenProfessionalModal(prof)}
+                        className="flex items-center gap-1.5"
+                        title={`Editar ${prof.name}`}
+                      >
+                        <EditIcon size={16} />
+                        <span>Editar</span>
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => handleOpenAssignModal(prof)}
+                        className="flex items-center gap-1.5"
+                      >
+                        <ScissorsIcon size={16} />
+                        <span>Vincular Serviço</span>
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="primary"
+                        size="sm"
+                        onClick={() => handleOpenScheduleModal(prof)}
+                        className="flex items-center gap-1.5"
+                      >
+                        <PlusIcon size={16} />
+                        <span>Adicionar Horário</span>
+                      </Button>
+                    </div>
+                  )}
                 </div>
 
                 {/* Seção 1: Serviços Vinculados */}
@@ -339,47 +409,66 @@ export const TeamPage: React.FC = () => {
                       {linkedServices.map((rel) => (
                         <span key={rel.serviceId} className="service-pill">
                           {rel.service?.name || 'Serviço'}
+                          {canEdit && (
+                            <button
+                              type="button"
+                              className="service-pill-remove"
+                              onClick={() =>
+                                handleUnassignService(
+                                  prof,
+                                  rel.serviceId,
+                                  rel.service?.name || 'Serviço',
+                                )
+                              }
+                              title="Desvincular serviço"
+                              aria-label={`Desvincular ${rel.service?.name || 'serviço'} de ${prof.name}`}
+                            >
+                              <CloseIcon size={12} />
+                            </button>
+                          )}
                         </span>
                       ))}
                     </div>
                   )}
                 </div>
 
-                {/* Seção 2: Jornada Semanal */}
-                <div className="team-section">
-                  <h4 className="team-section-title flex items-center gap-2">
-                    <ClockIcon size={16} />
-                    <span>Jornada Semanal Cadastrada ({schedules.length})</span>
-                  </h4>
-                  {schedules.length === 0 ? (
-                    <p className="team-empty-hint">
-                      Nenhuma jornada semanal cadastrada. Clique em "Adicionar Horário" para definir
-                      o expediente deste profissional.
-                    </p>
-                  ) : (
-                    <div className="schedules-grid">
-                      {schedules.map((sch) => (
-                        <div key={sch.id} className="schedule-item">
-                          <div className="schedule-info">
-                            <span className="schedule-day">{getWeekdayLabel(sch.weekday)}</span>
-                            <span className="schedule-time tabular-nums">
-                              {sch.startTime} às {sch.endTime}
-                            </span>
+                {/* Seção 2: Jornada Semanal (visível somente ao proprietário) */}
+                {canEdit && (
+                  <div className="team-section">
+                    <h4 className="team-section-title flex items-center gap-2">
+                      <ClockIcon size={16} />
+                      <span>Jornada Semanal Cadastrada ({schedules.length})</span>
+                    </h4>
+                    {schedules.length === 0 ? (
+                      <p className="team-empty-hint">
+                        Nenhuma jornada semanal cadastrada. Clique em "Adicionar Horário" para
+                        definir o expediente deste profissional.
+                      </p>
+                    ) : (
+                      <div className="schedules-grid">
+                        {schedules.map((sch) => (
+                          <div key={sch.id} className="schedule-item">
+                            <div className="schedule-info">
+                              <span className="schedule-day">{getWeekdayLabel(sch.weekday)}</span>
+                              <span className="schedule-time tabular-nums">
+                                {sch.startTime} às {sch.endTime}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              className="schedule-delete-btn"
+                              onClick={() => handleDeleteSchedule(prof.id, sch.id)}
+                              title="Remover horário"
+                              aria-label={`Remover horário de ${getWeekdayLabel(sch.weekday)}`}
+                            >
+                              <TrashIcon size={16} />
+                            </button>
                           </div>
-                          <button
-                            type="button"
-                            className="schedule-delete-btn"
-                            onClick={() => handleDeleteSchedule(prof.id, sch.id)}
-                            title="Remover horário"
-                            aria-label={`Remover horário de ${getWeekdayLabel(sch.weekday)}`}
-                          >
-                            <TrashIcon size={16} />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             );
           })}
@@ -390,9 +479,10 @@ export const TeamPage: React.FC = () => {
       <Modal
         isOpen={isProfessionalModalOpen}
         onClose={() => setIsProfessionalModalOpen(false)}
-        title="Novo Profissional"
+        title={editingProfessional ? 'Editar Profissional' : 'Novo Profissional'}
       >
-        <form onSubmit={handleCreateProfessional} className="modal-form">
+        <form onSubmit={handleSaveProfessional} className="modal-form">
+          {errorAlert}
           <Input
             label="Nome do Profissional"
             type="text"
@@ -401,6 +491,19 @@ export const TeamPage: React.FC = () => {
             onChange={(e) => setProfessionalName(e.target.value)}
             placeholder="Ex: Lucas Silva"
           />
+          {editingProfessional && (
+            <label className="checkbox-row">
+              <input
+                type="checkbox"
+                checked={professionalActive}
+                onChange={(e) => setProfessionalActive(e.target.checked)}
+              />
+              <span>
+                Recebe novos agendamentos. Ao desativar, as reservas já marcadas continuam na
+                agenda.
+              </span>
+            </label>
+          )}
           <div className="modal-actions">
             <Button
               type="button"
@@ -411,7 +514,7 @@ export const TeamPage: React.FC = () => {
               Cancelar
             </Button>
             <Button type="submit" variant="primary" isLoading={isSubmittingProf}>
-              Salvar Profissional
+              {editingProfessional ? 'Salvar Alterações' : 'Salvar Profissional'}
             </Button>
           </div>
         </form>
@@ -424,9 +527,12 @@ export const TeamPage: React.FC = () => {
         title={`Vincular Serviço a ${selectedProfessionalForService?.name || ''}`}
       >
         <form onSubmit={handleAssignService} className="modal-form">
-          {services.length === 0 ? (
+          {errorAlert}
+          {linkableServices.length === 0 ? (
             <p className="team-empty-hint">
-              Nenhum serviço disponível no catálogo. Cadastre serviços na aba "Serviços" primeiro.
+              {services.length === 0
+                ? 'Nenhum serviço disponível no catálogo. Cadastre serviços na aba "Serviços" primeiro.'
+                : 'Todos os serviços ativos já estão vinculados a este profissional.'}
             </p>
           ) : (
             <div className="input-group">
@@ -440,7 +546,7 @@ export const TeamPage: React.FC = () => {
                 onChange={(e) => setSelectedServiceId(e.target.value)}
                 required
               >
-                {services.map((svc) => (
+                {linkableServices.map((svc) => (
                   <option key={svc.id} value={svc.id}>
                     {svc.name} ({svc.durationMinutes} min)
                   </option>
@@ -461,7 +567,7 @@ export const TeamPage: React.FC = () => {
             <Button
               type="submit"
               variant="primary"
-              disabled={services.length === 0 || !selectedServiceId}
+              disabled={linkableServices.length === 0 || !selectedServiceId}
               isLoading={isSubmittingAssign}
             >
               Vincular Serviço
@@ -477,6 +583,7 @@ export const TeamPage: React.FC = () => {
         title={`Adicionar Expediente - ${selectedProfessionalForSchedule?.name || ''}`}
       >
         <form onSubmit={handleCreateSchedule} className="modal-form">
+          {errorAlert}
           <div className="input-group">
             <label htmlFor="weekday-select" className="input-label">
               Dia da Semana *
@@ -498,22 +605,18 @@ export const TeamPage: React.FC = () => {
 
           <div className="grid-2-cols">
             <Input
-              label="Horário Inicial (HH:mm)"
-              type="text"
+              label="Horário Inicial"
+              type="time"
               required
               value={startTime}
               onChange={(e) => setStartTime(e.target.value)}
-              placeholder="08:00"
-              helperText="Ex: 08:00 ou 13:00"
             />
             <Input
-              label="Horário Final (HH:mm)"
-              type="text"
+              label="Horário Final"
+              type="time"
               required
               value={endTime}
               onChange={(e) => setEndTime(e.target.value)}
-              placeholder="18:00"
-              helperText="Ex: 12:00 ou 18:00"
             />
           </div>
 

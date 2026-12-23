@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   addDays,
   addWeeks,
+  centsToReaisInput,
   formatCurrency,
   formatDateDisplay,
   formatShortDate,
@@ -9,6 +10,7 @@ import {
   formatTimeRange,
   formatWeekRangeDisplay,
   getAppointmentDateString,
+  getDurationMinutes,
   getWeekDays,
   getWeekEnd,
   getWeekStart,
@@ -16,6 +18,21 @@ import {
   isAppointmentOnDate,
   parseReaisToCents,
 } from './formatters.js';
+
+describe('valores e durações editáveis', () => {
+  it('trata ponto como milhar somente quando separa grupos de três dígitos', () => {
+    expect(parseReaisToCents('1.250')).toBe(125000);
+    expect(parseReaisToCents('85.50')).toBe(8550);
+  });
+
+  it.each([0, 5, 8550, 125000])('preserva %i centavos ao abrir e salvar a edição', (cents) => {
+    expect(parseReaisToCents(centsToReaisInput(cents))).toBe(cents);
+  });
+
+  it('calcula a duração pela própria reserva', () => {
+    expect(getDurationMinutes('2026-09-23T13:00:00.000Z', '2026-09-23T13:45:00.000Z')).toBe(45);
+  });
+});
 
 describe('Formatadores do Frontend (AgendaPro)', () => {
   describe('formatCurrency', () => {

@@ -1,0 +1,38 @@
+# API no Render. Passo a passo em docs/deploy.md.
+services:
+  - type: web
+    name: agendapro-api
+    runtime: docker
+    plan: free
+    # Mesma região do banco no Supabase (us-east-1). Não pode ser alterada depois.
+    region: virginia
+    branch: main
+    autoDeployTrigger: checksPass
+    healthCheckPath: /health
+    # Aplica as migrations antes de iniciar: o plano gratuito não tem preDeployCommand.
+    dockerCommand: npm --prefix backend run start:migrate
+    buildFilter:
+      paths:
+        - backend/**
+        - package.json
+        - package-lock.json
+        - Dockerfile
+        - render.yaml
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: CORS_ORIGIN
+        sync: false
+      # Conferir após o primeiro deploy: ver "IP dos visitantes" em docs/deploy.md.
+      - key: TRUST_PROXY
+        value: '1'
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: REMINDERS_IN_API
+        value: 'true'
+      - key: BREVO_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        sync: false

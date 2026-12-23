@@ -1,5 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { authApi, clearToken, getToken, setToken, TOKEN_STORAGE_KEY } from '../api/index.js';
+import {
+  ApiError,
+  authApi,
+  clearToken,
+  getToken,
+  onSessionExpired,
+  setToken,
+  TOKEN_STORAGE_KEY,
+} from '../api/index.js';
 import type { AuthLoginResponse, Organization, OrganizationSelection, User } from '../types/api.js';
 import { AuthContext } from './AuthContextDefinition.js';
 
@@ -11,6 +19,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [selection, setSelection] = useState<OrganizationSelection | null>(null);
   const [canSwitchOrganization, setCanSwitchOrganization] = useState(false);
   const [sessionVersion, setSessionVersion] = useState(0);
+  const [sessionNotice, setSessionNotice] = useState<string | null>(null);
   const epoch = useRef(0);
 
   useEffect(() => {
@@ -30,6 +39,39 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => window.removeEventListener('storage', changedElsewhere);
   }, []);
 
+  useEffect(
+    () =>
+      onSessionExpired(() => {
+        ++epoch.current;
+        setUser(null);
+        setOrganization(null);
+        setTokenState(null);
+        setSelection(null);
+        setCanSwitchOrganization(false);
+        setSessionNotice('Sua sessão expirou. Entre novamente.');
+        setSessionVersion((value) => value + 1);
+        setIsLoading(false);
+      }),
+    [],
+  );
+
+  // O login no modo compartilhado não devolve a empresa; busca o nome para o cabeçalho.
+  useEffect(() => {
+    if (!user || !tokenState || organization) return;
+    let active = true;
+    authApi
+      .getMe()
+      .then((response) => {
+        if (active && response.organization) setOrganization(response.organization);
+      })
+      .catch(() => {
+        // Apenas um rótulo: a sessão continua utilizável sem ele.
+      });
+    return () => {
+      active = false;
+    };
+  }, [user, tokenState, organization]);
+
   const acceptSession = (result: AuthLoginResponse) => {
     setToken(result.token);
     setTokenState(result.token);
@@ -37,6 +79,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setOrganization(result.organization ?? null);
     setSelection(null);
     setCanSwitchOrganization(result.canSwitchOrganization ?? false);
+    setSessionNotice(null);
     setSessionVersion((value) => value + 1);
   };
   const clearSession = () => {
@@ -45,6 +88,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setOrganization(null);
     setTokenState(null);
     setCanSwitchOrganization(false);
+    setSessionNotice(null);
     setSessionVersion((value) => value + 1);
   };
 
@@ -68,9 +112,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       } catch (error) {
         if (!active || epoch.current !== attempt) return;
         console.error('Falha ao validar sessão salva:', error);
-        clearToken();
         setUser(null);
         setTokenState(null);
+        if (error instanceof ApiError && (error.status === 0 || error.status >= 500)) {
+          // Falha temporária: preserva o token para retomar a sessão ao recarregar a página.
+          setSessionNotice(
+            'Não foi possível conectar ao servidor. Recarregue a página em instantes.',
+          );
+        } else {
+          clearToken();
+        }
       } finally {
         if (active && epoch.current === attempt) setIsLoading(false);
       }
@@ -156,6 +207,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         selection,
         canSwitchOrganization,
         sessionVersion,
+        sessionNotice,
         selectOrganization,
         beginOrganizationSwitch,
         cancelSelection: logout,

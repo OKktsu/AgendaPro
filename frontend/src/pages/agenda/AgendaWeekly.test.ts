@@ -19,6 +19,7 @@ describe('Lógica de Negócio da Agenda Semanal (Frontend)', () => {
       startsAt: '2026-09-21T12:00:00.000Z', // Segunda, 09:00 BRT
       endsAt: '2026-09-21T12:45:00.000Z',
       status: 'SCHEDULED',
+      priceInCents: 5000,
       createdAt: '2026-09-20T10:00:00.000Z',
       updatedAt: '2026-09-20T10:00:00.000Z',
     },
@@ -31,6 +32,7 @@ describe('Lógica de Negócio da Agenda Semanal (Frontend)', () => {
       startsAt: '2026-09-21T17:00:00.000Z', // Segunda, 14:00 BRT
       endsAt: '2026-09-21T17:30:00.000Z',
       status: 'CANCELLED',
+      priceInCents: 5000,
       createdAt: '2026-09-20T10:00:00.000Z',
       updatedAt: '2026-09-20T10:00:00.000Z',
     },
@@ -43,6 +45,7 @@ describe('Lógica de Negócio da Agenda Semanal (Frontend)', () => {
       startsAt: '2026-09-23T13:00:00.000Z', // Quarta, 10:00 BRT
       endsAt: '2026-09-23T13:45:00.000Z',
       status: 'SCHEDULED',
+      priceInCents: 5000,
       createdAt: '2026-09-20T10:00:00.000Z',
       updatedAt: '2026-09-20T10:00:00.000Z',
     },
@@ -55,6 +58,7 @@ describe('Lógica de Negócio da Agenda Semanal (Frontend)', () => {
       startsAt: '2026-09-25T19:00:00.000Z', // Sexta, 16:00 BRT
       endsAt: '2026-09-25T19:30:00.000Z',
       status: 'SCHEDULED',
+      priceInCents: 5000,
       createdAt: '2026-09-20T10:00:00.000Z',
       updatedAt: '2026-09-20T10:00:00.000Z',
     },
@@ -67,6 +71,7 @@ describe('Lógica de Negócio da Agenda Semanal (Frontend)', () => {
       startsAt: '2026-09-30T13:00:00.000Z', // Próxima semana
       endsAt: '2026-09-30T13:45:00.000Z',
       status: 'SCHEDULED',
+      priceInCents: 5000,
       createdAt: '2026-09-20T10:00:00.000Z',
       updatedAt: '2026-09-20T10:00:00.000Z',
     },
