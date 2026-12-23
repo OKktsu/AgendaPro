@@ -37,6 +37,8 @@ export async function migrateOrganization(
           where: { professional: { organizationId } },
         }),
         appointments: await tx.appointment.findMany({ where: { organizationId } }),
+        reminders: await tx.reminderOutbox.findMany({ where: { organizationId } }),
+        auditLogs: await tx.auditLog.findMany({ where: { organizationId } }),
       }),
       { isolationLevel: 'RepeatableRead' },
     );
@@ -109,6 +111,11 @@ export async function migrateOrganization(
           skipDuplicates: true,
         });
         await tx.appointment.createMany({ data: snapshot.appointments, skipDuplicates: true });
+        await tx.reminderOutbox.createMany({ data: snapshot.reminders, skipDuplicates: true });
+        await tx.auditLog.createMany({
+          data: snapshot.auditLogs.map((log) => ({ ...log, changes: log.changes ?? [] })),
+          skipDuplicates: true,
+        });
         const actual = {
           organization: await tx.organization.findUniqueOrThrow({ where: { id: organizationId } }),
           profiles: await tx.userProfile.findMany(),
@@ -118,6 +125,8 @@ export async function migrateOrganization(
           links: await tx.professionalService.findMany(),
           schedules: await tx.professionalWorkSchedule.findMany(),
           appointments: await tx.appointment.findMany(),
+          reminders: await tx.reminderOutbox.findMany(),
+          auditLogs: await tx.auditLog.findMany(),
         };
         const { users: _users, ...expected } = snapshot;
         void _users;

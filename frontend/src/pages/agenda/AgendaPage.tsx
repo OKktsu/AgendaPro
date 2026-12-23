@@ -193,10 +193,7 @@ export const AgendaPage: React.FC = () => {
     const active = currentList.filter((apt) => apt.status === 'SCHEDULED');
     const cancelled = currentList.filter((apt) => apt.status === 'CANCELLED');
 
-    const totalRevenueCents = active.reduce((acc, apt) => {
-      const svc = serviceMap.get(apt.serviceId);
-      return acc + (svc ? svc.priceInCents : 0);
-    }, 0);
+    const totalRevenueCents = active.reduce((acc, apt) => acc + apt.priceInCents, 0);
 
     return {
       periodLabel: viewMode === 'WEEK' ? 'Agendamentos da Semana' : 'Agendamentos do Dia',
@@ -205,7 +202,7 @@ export const AgendaPage: React.FC = () => {
       cancelledCount: cancelled.length,
       revenueCents: totalRevenueCents,
     };
-  }, [viewMode, appointmentsForSelectedWeek, appointmentsForSelectedDate, serviceMap]);
+  }, [viewMode, appointmentsForSelectedWeek, appointmentsForSelectedDate]);
 
   // Reserva selecionada para o painel de detalhes (Inspector)
   const selectedAppointment = useMemo(() => {
@@ -319,7 +316,7 @@ export const AgendaPage: React.FC = () => {
                 </span>
               </div>
               <span className="inspector-price tabular-nums">
-                {service ? formatCurrency(service.priceInCents) : 'R$ 0,00'}
+                {formatCurrency(selectedAppointment.priceInCents)}
               </span>
             </div>
           </div>
@@ -625,7 +622,7 @@ export const AgendaPage: React.FC = () => {
                         <div className="flex items-center gap-3">
                           <span className="agenda-card-prof">{professional?.name}</span>
                           <span className="agenda-card-price tabular-nums">
-                            {service ? formatCurrency(service.priceInCents) : 'R$ 0,00'}
+                            {formatCurrency(apt.priceInCents)}
                           </span>
                         </div>
                       </div>

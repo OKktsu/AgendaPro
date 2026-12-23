@@ -21,6 +21,8 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ activeTab, onTabChange, ch
         return 'Catálogo de Serviços';
       case 'team':
         return 'Equipe & Expediente';
+      case 'history':
+        return 'Histórico de Alterações';
       default:
         return 'AgendaPro';
     }

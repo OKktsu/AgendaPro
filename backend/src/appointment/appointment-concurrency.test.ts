@@ -16,7 +16,7 @@ import type { AppointmentDatabase } from './appointment.js';
 import type { CustomerDatabase } from './customer.js';
 
 function createConcurrencyTestDb(): AppointmentDatabase &
-  CustomerDatabase & {
+  Omit<CustomerDatabase, '$transaction'> & {
     customers: Customer[];
     professionals: Professional[];
     services: Service[];
@@ -162,6 +162,7 @@ function createConcurrencyTestDb(): AppointmentDatabase &
           startsAt: new Date(data.startsAt as string | Date),
           endsAt: new Date(data.endsAt as string | Date),
           status: data.status ?? 'SCHEDULED',
+          priceInCents: data.priceInCents,
           createdAt: new Date(),
           updatedAt: new Date(),
         };
@@ -283,6 +284,7 @@ function createConcurrencyTestDb(): AppointmentDatabase &
               startsAt: new Date(data.startsAt as string | Date),
               endsAt: new Date(data.endsAt as string | Date),
               status: data.status ?? 'SCHEDULED',
+              priceInCents: data.priceInCents,
               createdAt: new Date(),
               updatedAt: new Date(),
             };
@@ -340,7 +342,7 @@ describe('Testes de Integração e Concorrência de Reservas (POST /appointments
     const app = buildApp({
       jwtSecret,
       appointmentDatabase: db,
-      customerDatabase: db,
+      customerDatabase: { customer: db.customer },
       availabilityDatabase: db,
     });
     apps.add(app);

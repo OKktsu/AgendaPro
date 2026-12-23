@@ -21,6 +21,7 @@ const environmentSchema = z.object({
   TENANT_DATABASE_URLS: optionalText,
   JWT_SECRET: optionalText,
   CORS_ORIGIN: optionalText,
+  REMINDERS_IN_API: z.enum(['true', 'false']).default('false'),
   TRUST_PROXY: z.coerce.number().int().min(0).max(10).default(0),
 });
 
@@ -75,5 +76,7 @@ export function readServerConfig(env: Record<string, string | undefined> = proce
     // Sem lista explícita: desenvolvimento aceita qualquer origem; produção, só a mesma origem.
     corsOrigin: origins.length ? origins : !isProduction,
     trustProxy: environment.TRUST_PROXY,
+    // Hospedagem sem worker nem Redis: a própria API envia os lembretes vencidos.
+    remindersInApi: environment.REMINDERS_IN_API === 'true',
   };
 }

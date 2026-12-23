@@ -2302,3 +2302,61 @@ select.input-field {
     grid-template-columns: 1fr;
   }
 }
+
+/* Histórico de alterações */
+.history-filter {
+  width: 220px;
+}
+
+.history-list,
+.history-changes {
+  list-style: none;
+}
+
+.history-list {
+  background: var(--color-surface-card);
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+}
+
+.history-entry {
+  padding: 16px 20px;
+}
+
+.history-entry + .history-entry {
+  border-top: 1px solid var(--color-border);
+}
+
+.history-entry-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.history-entry-title,
+.history-changes {
+  overflow-wrap: anywhere;
+}
+
+.history-entry-title {
+  font-weight: 600;
+}
+
+.history-changes {
+  margin: 8px 0;
+  color: var(--color-ink-secondary);
+  font-size: 0.875rem;
+  line-height: 1.6;
+}
+
+.history-entry-meta {
+  color: var(--color-ink-muted);
+  font-size: 0.8125rem;
+}
+
+.history-more {
+  display: flex;
+  justify-content: center;
+  margin-top: 20px;
+}

@@ -333,6 +333,7 @@ export const CustomersPage: React.FC = () => {
             label="E-mail (opcional)"
             type="email"
             value={email}
+            helperText="Usado para enviar o lembrete do agendamento na véspera."
             onChange={(e) => setEmail(e.target.value)}
             placeholder="Ex: beatriz@exemplo.com"
             disabled={isSubmitting}
@@ -392,6 +393,7 @@ export const CustomersPage: React.FC = () => {
             label="E-mail (opcional)"
             type="email"
             value={editEmail}
+            helperText="Usado para enviar o lembrete do agendamento na véspera."
             onChange={(e) => setEditEmail(e.target.value)}
             placeholder="Ex: beatriz@exemplo.com"
             disabled={isSubmittingEdit}

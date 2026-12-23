@@ -27,6 +27,11 @@ import {
   getTenantContext,
 } from './auth/middleware.js';
 import {
+  listAuditLogs,
+  listAuditLogsQuerySchema,
+  type AuditLogDatabase,
+} from './audit/audit-log.js';
+import {
   assignProfessionalToService,
   assignServiceParamsSchema,
   createProfessional,
@@ -133,6 +138,7 @@ type AppDependencies = {
   createAppointment?: typeof createAppointment;
   cancelAppointment?: typeof cancelAppointment;
   listAppointments?: typeof listAppointments;
+  auditLogDatabase?: AuditLogDatabase;
 };
 
 export function buildApp(dependencies: AppDependencies = {}) {
@@ -144,6 +150,9 @@ export function buildApp(dependencies: AppDependencies = {}) {
   const tenantDatabases = dependencies.tenantDatabaseResolver ?? sharedTenantDatabaseResolver;
   const resolveDatabase = (request: FastifyRequest) =>
     tenantDatabases.resolve(getTenantContext(request));
+  // Autor registrado no histórico: vem da sessão validada, nunca do corpo da requisição.
+  const getActor = (request: FastifyRequest) =>
+    request.user && { id: request.user.id, name: request.user.name };
   const registerOwner = dependencies.registerOrganizationOwner ?? registerOrganizationOwner;
   const login = dependencies.loginUser ?? loginUser;
   const loginWithGoogle = dependencies.loginWithGoogle ?? loginWithGoogleIdentity;
@@ -414,6 +423,7 @@ export function buildApp(dependencies: AppDependencies = {}) {
       parsedBody.data,
       tenantContext.organizationId,
       catalogDb ?? (await resolveDatabase(request)),
+      getActor(request),
     );
 
     return reply.code(201).send({ service, ...service });
@@ -444,6 +454,7 @@ export function buildApp(dependencies: AppDependencies = {}) {
         parsedBody.data,
         getTenantContext(request).organizationId,
         catalogDb ?? (await resolveDatabase(request)),
+        getActor(request),
       );
 
       return reply.code(200).send({ service });
@@ -481,6 +492,7 @@ export function buildApp(dependencies: AppDependencies = {}) {
       parsedBody.data,
       tenantContext.organizationId,
       catalogDb ?? (await resolveDatabase(request)),
+      getActor(request),
     );
 
     return reply.code(201).send({ professional, ...professional });
@@ -514,6 +526,7 @@ export function buildApp(dependencies: AppDependencies = {}) {
           parsedBody.data,
           getTenantContext(request).organizationId,
           catalogDb ?? (await resolveDatabase(request)),
+          getActor(request),
         );
 
         return reply.code(200).send({ professional });
@@ -558,6 +571,7 @@ export function buildApp(dependencies: AppDependencies = {}) {
           parsedParams.data.serviceId,
           tenantContext.organizationId,
           catalogDb ?? (await resolveDatabase(request)),
+          getActor(request),
         );
 
         return reply.code(201).send({
@@ -595,6 +609,7 @@ export function buildApp(dependencies: AppDependencies = {}) {
           parsedParams.data.serviceId,
           getTenantContext(request).organizationId,
           catalogDb ?? (await resolveDatabase(request)),
+          getActor(request),
         );
 
         return reply.code(200).send({ message: 'Serviço desvinculado do profissional.' });
@@ -638,6 +653,7 @@ export function buildApp(dependencies: AppDependencies = {}) {
           parsedParams.data.professionalId,
           tenantContext.organizationId,
           workScheduleDb ?? (await resolveDatabase(request)),
+          getActor(request),
         );
 
         return reply.code(201).send({ schedule, ...schedule });
@@ -705,6 +721,7 @@ export function buildApp(dependencies: AppDependencies = {}) {
         parsedParams.data.id,
         tenantContext.organizationId,
         workScheduleDb ?? (await resolveDatabase(request)),
+        getActor(request),
       );
 
       return reply.code(200).send({
@@ -774,6 +791,7 @@ export function buildApp(dependencies: AppDependencies = {}) {
       parsedBody.data,
       tenantContext.organizationId,
       customerDb ?? (await resolveDatabase(request)),
+      getActor(request),
     );
 
     return reply.code(201).send({ customer, ...customer });
@@ -827,6 +845,7 @@ export function buildApp(dependencies: AppDependencies = {}) {
         parsedBody.data,
         tenantContext.organizationId,
         customerDb ?? (await resolveDatabase(request)),
+        getActor(request),
       );
 
       return reply.code(200).send({
@@ -860,6 +879,7 @@ export function buildApp(dependencies: AppDependencies = {}) {
         parsedBody.data,
         tenantContext.organizationId,
         appointmentDb ?? (await resolveDatabase(request)),
+        getActor(request),
       );
 
       return reply.code(201).send({ appointment, ...appointment });
@@ -925,6 +945,7 @@ export function buildApp(dependencies: AppDependencies = {}) {
         parsedParams.data.id,
         tenantContext.organizationId,
         appointmentDb ?? (await resolveDatabase(request)),
+        getActor(request),
       );
 
       return reply.code(200).send({
@@ -944,6 +965,27 @@ export function buildApp(dependencies: AppDependencies = {}) {
   app.patch('/appointments/:id/cancel', { preHandler: requireAuth }, handleCancelAppointment);
   app.post('/appointments/:id/cancel', { preHandler: requireAuth }, handleCancelAppointment);
   app.delete('/appointments/:id', { preHandler: requireAuth }, handleCancelAppointment);
+
+  app.get('/audit-logs', { preHandler: requireOwner }, async (request, reply) => {
+    const parsedQuery = listAuditLogsQuerySchema.safeParse(request.query);
+
+    if (!parsedQuery.success) {
+      return reply.code(400).send({
+        message: 'Parâmetros de consulta inválidos.',
+        issues: parsedQuery.error.flatten().fieldErrors,
+      });
+    }
+
+    return reply
+      .code(200)
+      .send(
+        await listAuditLogs(
+          getTenantContext(request).organizationId,
+          parsedQuery.data,
+          dependencies.auditLogDatabase ?? (await resolveDatabase(request)),
+        ),
+      );
+  });
 
   return app;
 }

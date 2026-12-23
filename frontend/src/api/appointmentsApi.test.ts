@@ -41,6 +41,7 @@ describe('appointmentsApi.cancel e Lógica de Cancelamento', () => {
       startsAt: '2026-09-24T10:00:00.000Z',
       endsAt: '2026-09-24T10:45:00.000Z',
       status: 'CANCELLED',
+      priceInCents: 8500,
       createdAt: '2026-09-24T08:00:00.000Z',
       updatedAt: '2026-09-24T09:00:00.000Z',
     };
@@ -137,6 +138,7 @@ describe('appointmentsApi.cancel e Lógica de Cancelamento', () => {
         startsAt: '2026-09-24T10:00:00.000Z',
         endsAt: '2026-09-24T10:45:00.000Z',
         status: 'SCHEDULED',
+        priceInCents: serviceCorte.priceInCents,
         createdAt: '2026-09-24T08:00:00.000Z',
         updatedAt: '2026-09-24T08:00:00.000Z',
       },
@@ -149,15 +151,11 @@ describe('appointmentsApi.cancel e Lógica de Cancelamento', () => {
         startsAt: '2026-09-24T11:00:00.000Z',
         endsAt: '2026-09-24T11:30:00.000Z',
         status: 'SCHEDULED',
+        priceInCents: serviceBarba.priceInCents,
         createdAt: '2026-09-24T08:00:00.000Z',
         updatedAt: '2026-09-24T08:00:00.000Z',
       },
     ];
-
-    const serviceMap = new Map<string, Service>([
-      [serviceCorte.id, serviceCorte],
-      [serviceBarba.id, serviceBarba],
-    ]);
 
     // Função que espelha o cálculo de métricas de AgendaPage
     const calculateMetrics = (apts: Appointment[], date: string) => {
@@ -165,10 +163,7 @@ describe('appointmentsApi.cancel e Lógica de Cancelamento', () => {
       const active = dayAppointments.filter((apt) => apt.status === 'SCHEDULED');
       const cancelled = dayAppointments.filter((apt) => apt.status === 'CANCELLED');
 
-      const totalRevenueCents = active.reduce((acc, apt) => {
-        const svc = serviceMap.get(apt.serviceId);
-        return acc + (svc ? svc.priceInCents : 0);
-      }, 0);
+      const totalRevenueCents = active.reduce((acc, apt) => acc + apt.priceInCents, 0);
 
       return {
         totalCount: dayAppointments.length,

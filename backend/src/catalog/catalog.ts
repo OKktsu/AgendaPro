@@ -1,7 +1,18 @@
 import type { Prisma, Professional, ProfessionalService, Service } from '@prisma/client';
 import { z } from 'zod';
 
+import {
+  changedFields,
+  createdFields,
+  inTransaction,
+  recordChange,
+  type Actor,
+  type AuditWriter,
+} from '../audit/audit-log.js';
 import { prisma } from '../database/prisma.js';
+
+const SERVICE_FIELDS = ['name', 'durationMinutes', 'priceInCents', 'active'] as const;
+const PROFESSIONAL_FIELDS = ['name', 'active'] as const;
 
 export const createServiceSchema = z.object({
   name: z.string().trim().min(1, 'O nome do serviço é obrigatório.').max(120),
@@ -65,7 +76,8 @@ export type ProfessionalWithServices = Professional & {
   services?: Array<ProfessionalService & { service?: Service | null }>;
 };
 
-export type CatalogDatabase = {
+export type CatalogDatabase = AuditWriter & {
+  $transaction?: <T>(fn: (tx: CatalogDatabase) => Promise<T>) => Promise<T>;
   service: {
     create: (args: Prisma.ServiceCreateArgs) => Promise<Service>;
     findMany: (args: Prisma.ServiceFindManyArgs) => Promise<Service[]>;
@@ -92,15 +104,28 @@ export async function createService(
   input: z.infer<typeof createServiceSchema>,
   organizationId: string,
   db: CatalogDatabase = prisma,
+  actor?: Actor,
 ) {
-  return await db.service.create({
-    data: {
-      name: input.name,
-      durationMinutes: input.durationMinutes,
-      priceInCents: input.priceInCents,
-      active: input.active ?? true,
+  return await inTransaction(db, async (tx) => {
+    const service = await tx.service.create({
+      data: {
+        name: input.name,
+        durationMinutes: input.durationMinutes,
+        priceInCents: input.priceInCents,
+        active: input.active ?? true,
+        organizationId,
+      },
+    });
+    await recordChange(tx, {
       organizationId,
-    },
+      actor,
+      action: 'CREATED',
+      entity: 'SERVICE',
+      entityId: service.id,
+      summary: service.name,
+      changes: createdFields(service, [...SERVICE_FIELDS]),
+    });
+    return service;
   });
 }
 
@@ -109,14 +134,30 @@ export async function updateService(
   input: z.infer<typeof updateServiceSchema>,
   organizationId: string,
   db: CatalogDatabase = prisma,
+  actor?: Actor,
 ) {
-  const existing = await db.service.findFirst({ where: { id, organizationId } });
+  return await inTransaction(db, async (tx) => {
+    const existing = await tx.service.findFirst({ where: { id, organizationId } });
 
-  if (!existing) {
-    throw new NotFoundError('Serviço não encontrado na organização.');
-  }
+    if (!existing) {
+      throw new NotFoundError('Serviço não encontrado na organização.');
+    }
 
-  return await db.service.update({ where: { id }, data: input });
+    const updated = await tx.service.update({ where: { id }, data: input });
+    const changes = changedFields(existing, updated, [...SERVICE_FIELDS]);
+    if (changes.length) {
+      await recordChange(tx, {
+        organizationId,
+        actor,
+        action: 'UPDATED',
+        entity: 'SERVICE',
+        entityId: id,
+        summary: updated.name,
+        changes,
+      });
+    }
+    return updated;
+  });
 }
 
 export async function listServices(organizationId: string, db: CatalogDatabase = prisma) {
@@ -130,13 +171,26 @@ export async function createProfessional(
   input: z.infer<typeof createProfessionalSchema>,
   organizationId: string,
   db: CatalogDatabase = prisma,
+  actor?: Actor,
 ) {
-  return await db.professional.create({
-    data: {
-      name: input.name,
-      active: input.active ?? true,
+  return await inTransaction(db, async (tx) => {
+    const professional = await tx.professional.create({
+      data: {
+        name: input.name,
+        active: input.active ?? true,
+        organizationId,
+      },
+    });
+    await recordChange(tx, {
       organizationId,
-    },
+      actor,
+      action: 'CREATED',
+      entity: 'PROFESSIONAL',
+      entityId: professional.id,
+      summary: professional.name,
+      changes: createdFields(professional, [...PROFESSIONAL_FIELDS]),
+    });
+    return professional;
   });
 }
 
@@ -145,14 +199,30 @@ export async function updateProfessional(
   input: z.infer<typeof updateProfessionalSchema>,
   organizationId: string,
   db: CatalogDatabase = prisma,
+  actor?: Actor,
 ) {
-  const existing = await db.professional.findFirst({ where: { id, organizationId } });
+  return await inTransaction(db, async (tx) => {
+    const existing = await tx.professional.findFirst({ where: { id, organizationId } });
 
-  if (!existing) {
-    throw new NotFoundError('Profissional não encontrado na organização.');
-  }
+    if (!existing) {
+      throw new NotFoundError('Profissional não encontrado na organização.');
+    }
 
-  return await db.professional.update({ where: { id }, data: input });
+    const updated = await tx.professional.update({ where: { id }, data: input });
+    const changes = changedFields(existing, updated, [...PROFESSIONAL_FIELDS]);
+    if (changes.length) {
+      await recordChange(tx, {
+        organizationId,
+        actor,
+        action: 'UPDATED',
+        entity: 'PROFESSIONAL',
+        entityId: id,
+        summary: updated.name,
+        changes,
+      });
+    }
+    return updated;
+  });
 }
 
 export async function listProfessionals(organizationId: string, db: CatalogDatabase = prisma) {
@@ -174,48 +244,60 @@ export async function assignProfessionalToService(
   serviceId: string,
   organizationId: string,
   db: CatalogDatabase = prisma,
+  actor?: Actor,
 ) {
-  const professional = await db.professional.findFirst({
-    where: {
-      id: professionalId,
-      organizationId,
-    },
-  });
+  return await inTransaction(db, async (tx) => {
+    const professional = await tx.professional.findFirst({
+      where: {
+        id: professionalId,
+        organizationId,
+      },
+    });
 
-  if (!professional) {
-    throw new NotFoundError('Profissional não encontrado na organização.');
-  }
+    if (!professional) {
+      throw new NotFoundError('Profissional não encontrado na organização.');
+    }
 
-  const service = await db.service.findFirst({
-    where: {
-      id: serviceId,
-      organizationId,
-    },
-  });
+    const service = await tx.service.findFirst({
+      where: {
+        id: serviceId,
+        organizationId,
+      },
+    });
 
-  if (!service) {
-    throw new NotFoundError('Serviço não encontrado na organização.');
-  }
+    if (!service) {
+      throw new NotFoundError('Serviço não encontrado na organização.');
+    }
 
-  const professionalService = await db.professionalService.upsert({
-    where: {
-      professionalId_serviceId: {
+    const link = { professionalId_serviceId: { professionalId, serviceId } };
+    const alreadyLinked = await tx.professionalService.findUnique?.({ where: link });
+    const professionalService = await tx.professionalService.upsert({
+      where: link,
+      create: {
         professionalId,
         serviceId,
       },
-    },
-    create: {
-      professionalId,
-      serviceId,
-    },
-    update: {},
-  });
+      update: {},
+    });
 
-  return {
-    professional,
-    service,
-    professionalService,
-  };
+    if (!alreadyLinked) {
+      await recordChange(tx, {
+        organizationId,
+        actor,
+        action: 'UPDATED',
+        entity: 'PROFESSIONAL',
+        entityId: professionalId,
+        summary: professional.name,
+        changes: [{ field: 'service', from: null, to: service.name }],
+      });
+    }
+
+    return {
+      professional,
+      service,
+      professionalService,
+    };
+  });
 }
 
 /** Remove apenas o vínculo; reservas já criadas com este serviço continuam na agenda. */
@@ -224,20 +306,34 @@ export async function unassignProfessionalFromService(
   serviceId: string,
   organizationId: string,
   db: CatalogDatabase = prisma,
+  actor?: Actor,
 ) {
-  const professional = await db.professional.findFirst({
-    where: { id: professionalId, organizationId },
+  await inTransaction(db, async (tx) => {
+    const professional = await tx.professional.findFirst({
+      where: { id: professionalId, organizationId },
+    });
+
+    if (!professional) {
+      throw new NotFoundError('Profissional não encontrado na organização.');
+    }
+
+    const removed = await tx.professionalService.deleteMany({
+      where: { professionalId, serviceId },
+    });
+
+    if (removed.count === 0) {
+      throw new NotFoundError('Este serviço não está vinculado ao profissional.');
+    }
+
+    const service = await tx.service.findFirst({ where: { id: serviceId, organizationId } });
+    await recordChange(tx, {
+      organizationId,
+      actor,
+      action: 'UPDATED',
+      entity: 'PROFESSIONAL',
+      entityId: professionalId,
+      summary: professional.name,
+      changes: [{ field: 'service', from: service?.name ?? 'Serviço', to: null }],
+    });
   });
-
-  if (!professional) {
-    throw new NotFoundError('Profissional não encontrado na organização.');
-  }
-
-  const removed = await db.professionalService.deleteMany({
-    where: { professionalId, serviceId },
-  });
-
-  if (removed.count === 0) {
-    throw new NotFoundError('Este serviço não está vinculado ao profissional.');
-  }
 }

@@ -10,6 +10,7 @@ import type {
 } from '@prisma/client';
 import { z } from 'zod';
 
+import { recordChange, type Actor, type AuditWriter } from '../audit/audit-log.js';
 import { prisma } from '../database/prisma.js';
 import { retryTransaction } from '../database/retry-transaction.js';
 import {
@@ -180,7 +181,14 @@ export class AppointmentNotFoundError extends Error {
   }
 }
 
-export type AppointmentDatabase = {
+/** Texto que identifica a reserva no histórico, mesmo que os cadastros mudem depois. */
+function describeAppointment(service: string, customer: string, startsAt: Date) {
+  const { dateStr, timeStr } = getDateTimePartsInTimezone(startsAt);
+  const [year, month, day] = dateStr.split('-');
+  return `${service} · ${customer} · ${day}/${month}/${year} ${timeStr}`;
+}
+
+export type AppointmentDatabase = AuditWriter & {
   // Ausente somente nos doubles em memória; Prisma real sempre fornece SQL transacional.
   $executeRaw?: ReminderSql['$executeRaw'];
   customer: {
@@ -215,6 +223,7 @@ export async function createAppointment(
   input: z.infer<typeof createAppointmentSchema>,
   organizationId: string,
   db: AppointmentDatabase = prisma,
+  actor?: Actor,
 ): Promise<Appointment> {
   if (db.$executeRaw && !db.$transaction) throw new Error('Lembretes exigem transação.');
   const [customer, professional, service] = await Promise.all([
@@ -323,12 +332,28 @@ export async function createAppointment(
             startsAt,
             endsAt,
             status: 'SCHEDULED',
+            priceInCents: service.priceInCents,
           },
         });
         if (db.$executeRaw) {
           if (!tx.$executeRaw) throw new Error('Transação sem suporte a lembretes.');
           await recordReminder({ $executeRaw: tx.$executeRaw.bind(tx) }, appointment);
         }
+        await recordChange(tx, {
+          organizationId,
+          actor,
+          action: 'CREATED',
+          entity: 'APPOINTMENT',
+          entityId: appointment.id,
+          summary: describeAppointment(service.name, customer.name, startsAt),
+          changes: [
+            { field: 'customer', from: null, to: customer.name },
+            { field: 'professional', from: null, to: professional.name },
+            { field: 'service', from: null, to: service.name },
+            { field: 'startsAt', from: null, to: startsAt.toISOString() },
+            { field: 'priceInCents', from: null, to: service.priceInCents },
+          ],
+        });
         return appointment;
       }),
     );
@@ -359,6 +384,7 @@ export async function cancelAppointment(
   appointmentId: string,
   organizationId: string,
   db: AppointmentDatabase = prisma,
+  actor?: Actor,
 ): Promise<Appointment> {
   if (db.$executeRaw && !db.$transaction) throw new Error('Lembretes exigem transação.');
   const cancel = async (tx: AppointmentDatabase) => {
@@ -387,6 +413,25 @@ export async function cancelAppointment(
     if (db.$executeRaw) {
       if (!tx.$executeRaw) throw new Error('Transação sem suporte a lembretes.');
       await cancelReminder({ $executeRaw: tx.$executeRaw.bind(tx) }, organizationId, appointmentId);
+    }
+    if (tx.auditLog) {
+      const [service, customer] = [
+        await tx.service.findFirst({ where: { id: appointment.serviceId, organizationId } }),
+        await tx.customer.findFirst({ where: { id: appointment.customerId, organizationId } }),
+      ];
+      await recordChange(tx, {
+        organizationId,
+        actor,
+        action: 'CANCELLED',
+        entity: 'APPOINTMENT',
+        entityId: appointmentId,
+        summary: describeAppointment(
+          service?.name ?? 'Serviço',
+          customer?.name ?? 'Cliente',
+          appointment.startsAt,
+        ),
+        changes: [{ field: 'status', from: 'SCHEDULED', to: 'CANCELLED' }],
+      });
     }
     return cancelled;
   };

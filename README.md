@@ -6,8 +6,8 @@ A fundação das filas já está disponível. Consulte
 [o guia de execução e testes](docs/queues-foundation.md) para iniciar o Redis,
 o worker separado da API e um trabalho de demonstração.
 
-As reservas novas também geram pedidos duráveis de lembretes, com processamento
-simulado (sem envio externo). Veja [o guia de lembretes](docs/appointment-reminders.md).
+As reservas novas também geram pedidos duráveis de lembretes, enviados por e-mail quando
+o provedor está configurado e simulados caso contrário. Veja [o guia de lembretes](docs/appointment-reminders.md).
 
 Dispatcher e consumidor agora são processos independentes. Em terminais separados,
 execute `npm run dispatcher:dev` e `npm run worker:dev`; `npm run dev` continua
@@ -93,6 +93,8 @@ npm run format:check
 
 ## Configuração de produção
 
+Para publicar no Render, Vercel e Supabase, siga [o guia de publicação](docs/deploy.md).
+
 A imagem gerada pelo `Dockerfile` roda com `NODE_ENV=production` e recusa iniciar com
 configuração insegura. Variáveis da API, além de `DATABASE_URL`:
 
@@ -102,6 +104,9 @@ configuração insegura. Variáveis da API, além de `DATABASE_URL`:
 | `CORS_ORIGIN`      | se o frontend é outro domínio | Origens do frontend, separadas por vírgula (ex.: `https://app.exemplo.com`) |
 | `TRUST_PROXY`      | se há proxy na frente         | Quantos proxies existem entre a internet e a API                            |
 | `GOOGLE_CLIENT_ID` | não                           | Habilita o login com Google                                                 |
+| `BREVO_API_KEY`    | para enviar lembretes         | Chave de API da Brevo                                                       |
+| `EMAIL_FROM`       | para enviar lembretes         | Remetente verificado na Brevo                                               |
+| `REMINDERS_IN_API` | não                           | `true` envia os lembretes pela própria API, sem Redis nem worker            |
 
 As rotas públicas de autenticação aceitam 10 tentativas por minuto por IP. Sem o
 `TRUST_PROXY` correto, todos os usuários atrás do proxy dividem o mesmo limite. A contagem
@@ -348,6 +353,9 @@ O frontend se comunica com a API Fastify centralizada. Para configurar o endere�
 7. **Manter Catálogo e Equipe** (somente proprietário):
    - Use **"Editar"** em um serviço ou profissional para corrigir os dados ou desativá-lo.
    - Inativos não recebem novas reservas; as reservas já marcadas continuam na agenda.
-8. **Cancelar Reserva**:
+8. **Consultar o Histórico** (somente proprietário):
+   - A aba **"Histórico"** mostra quem criou, alterou ou cancelou cada registro, com os valores antes e depois.
+   - Cada reserva guarda o preço da época: mudar o preço do serviço não altera reservas existentes.
+9. **Cancelar Reserva**:
    - Na lista da Agenda Diária, selecione o atendimento desejado para inspecionar os detalhes no painel lateral.
    - Clique em **"Cancelar Agendamento"** e confirme a operação. O slot será liberado instantaneamente.

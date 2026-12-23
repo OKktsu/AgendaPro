@@ -1,6 +1,8 @@
 import { apiFetch } from './client.js';
 import type {
   Appointment,
+  AuditEntity,
+  AuditLogPage,
   AuthLoginResponse,
   PasswordLoginResponse,
   OrganizationSelection,
@@ -244,5 +246,18 @@ export const appointmentsApi = {
       date: query.date,
     });
     return apiFetch<AvailabilityResult>(`/availability?${params.toString()}`);
+  },
+};
+
+/* ==========================================================================
+   Histórico de alterações (somente proprietário)
+   ========================================================================== */
+export const auditLogsApi = {
+  async list(filters: { entity?: AuditEntity; cursor?: string } = {}): Promise<AuditLogPage> {
+    const params = new URLSearchParams();
+    if (filters.entity) params.set('entity', filters.entity);
+    if (filters.cursor) params.set('cursor', filters.cursor);
+    const query = params.toString() ? `?${params.toString()}` : '';
+    return apiFetch<AuditLogPage>(`/audit-logs${query}`);
   },
 };

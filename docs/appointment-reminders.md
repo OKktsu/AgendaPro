@@ -1,10 +1,36 @@
-# Lembretes de agendamentos — etapas 2 e 3
+# Lembretes de agendamentos
+
+## Entrega por e-mail
+
+Com `BREVO_API_KEY` e `EMAIL_FROM` definidos, os lembretes são enviados de verdade. Sem elas, vale a
+simulação descrita abaixo. Há dois modos, com a mesma regra de entrega no banco:
+
+- `REMINDERS_IN_API=true`: a API consulta o banco a cada minuto e envia, sem Redis. É o modo usado
+  na [publicação gratuita](deploy.md).
+- Dispatcher e worker separados, com Redis.
+
+| Estado      | Significado                                                                     |
+| ----------- | ------------------------------------------------------------------------------- |
+| `SENT`      | O provedor aceitou a mensagem. Não confirma a chegada na caixa de entrada       |
+| `FAILED`    | Seis tentativas sem sucesso (cerca de 30 minutos); o motivo fica em `lastError` |
+| `SKIPPED`   | Cliente sem e-mail, ou a reserva já começou                                     |
+| `CANCELLED` | Reserva cancelada antes do envio                                                |
+| `PROCESSED` | Simulação: nada foi enviado                                                     |
+
+Antes de enviar, o processo reserva o pedido no banco por cinco minutos, o que impede envios
+simultâneos. A garantia é de ao menos uma vez: um crash entre o envio e a confirmação pode repetir a
+mensagem. O ID do lembrete segue como chave de idempotência para o provedor reduzir essa chance.
+Cancelar uma reserva não interrompe um envio já em andamento. Logs e `lastError` guardam somente
+códigos técnicos, nunca nome ou endereço do cliente.
+
+## Fundação: outbox, fila e simulação
 
 Próximas etapas: [entrega externa e operação](queues-roadmap.md).
 
 Esta etapa conecta as reservas a uma fila real. O processamento é simulado:
 marca `PROCESSED` no banco e imprime o resultado no worker. Não envia mensagens
 externas e `PROCESSED` NÃO significa e-mail/WhatsApp entregue.
+Esta seção em diante descreve o modo sem provedor configurado.
 
 ## Fluxo
 
@@ -92,8 +118,8 @@ o pedido. Nenhuma mensagem externa será enviada.
 
 Somente no dispatcher, `REMINDER_POLL_INTERVAL_MS` controla o intervalo de consulta (padrão 5000, faixa
 1000–60000). Não há consultas sobrepostas no mesmo processo. Cada ciclo considera
-até 100 pedidos por empresa. Este runtime demo suporta até 20 empresas/clientes;
-acima disso bloqueia explicitamente e exige paginação/gestão de pools, não promete
+até 100 pedidos por empresa. No modo compartilhado não há limite de empresas; no
+dedicado, o runtime suporta até 20 e, acima disso, bloqueia explicitamente e exige paginação/gestão de pools, não promete
 suportar escala ilimitada. Alterar mapa em runtime requer reiniciar cada processo.
 
 Ao receber Ctrl+C/SIGINT/SIGTERM, os processos encerram suas conexões com limite
@@ -119,8 +145,7 @@ dois modos. Doubles de testes em memória sem `$executeRaw` não simulam o outbo
 o contrato transacional é validado com PostgreSQL real. Não há bypass configurável
 para Prisma real: sem a tabela/migration, a criação falha e a transação é revertida.
 
-Ainda faltam envio externo, idempotência com o provedor, observabilidade, políticas
-de retry operacional, limpeza de registros terminais no PostgreSQL e eventual
+Ainda faltam observabilidade, limpeza de registros terminais no PostgreSQL e eventual
 reagendamento (a API ainda não oferece alteração do horário de uma reserva).
 As garantias desta etapa valem para a atualização simulada do banco, não para
 execução exatamente uma vez de serviços externos.

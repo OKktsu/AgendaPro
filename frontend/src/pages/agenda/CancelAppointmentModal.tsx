@@ -51,8 +51,7 @@ export const CancelAppointmentModal: React.FC<CancelAppointmentModalProps> = ({
           <div className="cancel-summary-row">
             <span className="cancel-summary-label">Serviço</span>
             <span className="cancel-summary-value font-semibold">
-              {service?.name || 'Serviço'}
-              {service ? ` · ${formatCurrency(service.priceInCents)}` : ''}
+              {service?.name || 'Serviço'} · {formatCurrency(appointment.priceInCents)}
             </span>
           </div>
 

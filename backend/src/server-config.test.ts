@@ -57,4 +57,9 @@ describe('readServerConfig', () => {
   it('modo dedicado continua exigindo bases e segredo explícitos', () => {
     expect(() => readServerConfig({ DATABASE_MODE: 'dedicated' })).toThrow('Modo dedicado');
   });
+
+  it('só envia lembretes pela API quando pedido', () => {
+    expect(readServerConfig({}).remindersInApi).toBe(false);
+    expect(readServerConfig({ REMINDERS_IN_API: 'true' }).remindersInApi).toBe(true);
+  });
 });

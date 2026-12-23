@@ -194,6 +194,7 @@ function createMockAppointmentDb(): AppointmentDatabase &
           startsAt: new Date(data.startsAt as string | Date),
           endsAt: new Date(data.endsAt as string | Date),
           status: data.status ?? 'SCHEDULED',
+          priceInCents: data.priceInCents,
           createdAt: new Date(),
           updatedAt: new Date(),
         };

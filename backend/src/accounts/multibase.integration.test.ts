@@ -3,6 +3,7 @@ import { PrismaClient as AccountsClient } from '@agendapro/accounts-client';
 import { PrismaClient as TenantClient } from '@agendapro/tenant-client';
 import { beforeAll, afterAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../app.js';
+import { updateService } from '../catalog/catalog.js';
 import { createAccountsRuntime } from './runtime.js';
 import { InvalidGoogleCredentialError } from '../auth/google.js';
 import { readFile } from 'node:fs/promises';
@@ -562,6 +563,107 @@ describe.skipIf(process.env.MULTIBASE_INTEGRATION !== '1')(
         payload,
       });
       expect(wrongCompany.statusCode).toBe(404);
+    });
+
+    it('reserva guarda o preço da época e o histórico registra autor e valores', async () => {
+      const call = async (
+        method: 'POST' | 'PATCH' | 'DELETE' | 'GET',
+        url: string,
+        payload?: object,
+        index = 0,
+      ) => {
+        const response = await app.inject({ method, url, headers: headers(index), payload });
+        expect(response.statusCode, response.body).toBeLessThan(300);
+        return response.json();
+      };
+      const { service } = await call('POST', '/services', {
+        name: 'Barba',
+        durationMinutes: 30,
+        priceInCents: 4000,
+      });
+      const { professional } = await call('POST', '/professionals', { name: 'Histórico' });
+      const link = `/professionals/${professional.id}/services/${service.id}`;
+      await call('POST', link);
+      await call('POST', link);
+      const { schedule } = await call('POST', `/professionals/${professional.id}/work-schedules`, {
+        weekday: 'MONDAY',
+        startTime: '08:00',
+        endTime: '18:00',
+      });
+      const { customer } = await call('POST', '/customers', {
+        name: 'Cliente Histórico',
+        phone: '11999990000',
+      });
+      const { appointment } = await call('POST', '/appointments', {
+        customerId: customer.id,
+        professionalId: professional.id,
+        serviceId: service.id,
+        startsAt: '2030-01-14T13:00:00.000Z',
+      });
+      await call('PATCH', `/services/${service.id}`, { priceInCents: 5500 });
+      await call('PATCH', `/services/${service.id}`, { priceInCents: 5500 });
+      await call('PATCH', `/customers/${customer.id}`, { email: 'cliente@example.test' });
+      await call('PATCH', `/appointments/${appointment.id}/cancel`);
+      await call('PATCH', `/appointments/${appointment.id}/cancel`);
+      await call('DELETE', `/work-schedules/${schedule.id}`);
+      await call('DELETE', link);
+
+      const stored = await clients[0].appointment.findUniqueOrThrow({
+        where: { id: appointment.id },
+      });
+      expect(stored.priceInCents).toBe(4000);
+
+      type Entry = { action: string; actorId: string; summary: string; changes: unknown };
+      const history = async (entityId: string, index = 0): Promise<Entry[]> =>
+        (await call('GET', `/audit-logs?entityId=${entityId}`, undefined, index)).entries;
+      const services = await history(service.id);
+      expect(services.map((entry) => entry.action)).toEqual(['UPDATED', 'CREATED']);
+      expect(services[0].changes).toEqual([{ field: 'priceInCents', from: 4000, to: 5500 }]);
+      expect(services[0].actorId).toBe(identities[0].user.id);
+      const appointments = await history(appointment.id);
+      expect(appointments.map((entry) => entry.action)).toEqual(['CANCELLED', 'CREATED']);
+      expect(appointments[0].summary).toBe('Barba · Cliente Histórico · 14/01/2030 10:00');
+      expect((await history(customer.id))[0].changes).toEqual([
+        { field: 'email', from: null, to: 'cliente@example.test' },
+      ]);
+      expect((await history(professional.id)).map((entry) => entry.changes)).toEqual([
+        [{ field: 'service', from: 'Barba', to: null }],
+        [{ field: 'workSchedule', from: 'segunda-feira, 08:00 às 18:00', to: null }],
+        [{ field: 'workSchedule', from: null, to: 'segunda-feira, 08:00 às 18:00' }],
+        [{ field: 'service', from: null, to: 'Barba' }],
+        [
+          { field: 'name', from: null, to: 'Histórico' },
+          { field: 'active', from: null, to: true },
+        ],
+      ]);
+      expect(await history(service.id, 1)).toEqual([]);
+
+      const first = await call('GET', '/audit-logs?limit=2');
+      const second = await call('GET', `/audit-logs?limit=2&cursor=${first.nextCursor}`);
+      const ids = [...first.entries, ...second.entries].map((entry: { id: string }) => entry.id);
+      expect(new Set(ids).size).toBe(4);
+    });
+
+    it('sem gravar o histórico, a alteração também é revertida', async () => {
+      const client = clients[0];
+      const organizationId = identities[0].user.organizationId;
+      const service = await client.service.create({
+        data: { organizationId, name: 'Atômico', durationMinutes: 30, priceInCents: 1000 },
+      });
+      const db = await runtime.dependencies.tenantDatabaseResolver.resolve({
+        userId: identities[0].user.id,
+        organizationId,
+        role: 'OWNER',
+      });
+      await expect(
+        updateService(service.id, { priceInCents: 9999 }, organizationId, db, {
+          id: 'id-invalido',
+          name: 'Autor',
+        }),
+      ).rejects.toThrow();
+      expect(
+        (await client.service.findUniqueOrThrow({ where: { id: service.id } })).priceInCents,
+      ).toBe(1000);
     });
   },
 );

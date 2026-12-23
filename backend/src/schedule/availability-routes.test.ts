@@ -510,6 +510,7 @@ describe('Rotas de Disponibilidade (GET /availability)', () => {
       startsAt: new Date('2026-09-23T10:00:00-03:00'),
       endsAt: new Date('2026-09-23T10:45:00-03:00'),
       status: 'SCHEDULED',
+      priceInCents: 5000,
       createdAt: new Date(),
       updatedAt: new Date(),
     });

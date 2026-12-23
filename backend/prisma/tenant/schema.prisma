@@ -41,6 +41,7 @@ model Organization {
   professionals Professional[]
   customers     Customer[]
   appointments  Appointment[]
+  auditLogs     AuditLog[]
 }
 
 model UserProfile {
@@ -136,6 +137,8 @@ model Appointment {
   startsAt       DateTime
   endsAt         DateTime
   status         AppointmentStatus @default(SCHEDULED)
+  /// Preço no momento da reserva: editar o serviço depois não altera reservas existentes.
+  priceInCents   Int
   createdAt      DateTime          @default(now())
   updatedAt      DateTime          @updatedAt
 
@@ -151,6 +154,8 @@ enum ReminderStatus {
   PROCESSED
   CANCELLED
   SKIPPED
+  SENT
+  FAILED
 }
 
 model ReminderOutbox {
@@ -161,8 +166,45 @@ model ReminderOutbox {
   dueAt          DateTime
   status         ReminderStatus @default(PENDING)
   processedAt    DateTime?
+  attempts       Int            @default(0)
+  /// Reserva temporária durante o envio e espera entre tentativas.
+  nextAttemptAt  DateTime?
+  /// Código técnico da última falha; nunca dados do cliente.
+  lastError      String?
   createdAt      DateTime       @default(now())
   updatedAt      DateTime       @updatedAt
 
   @@index([organizationId, status, updatedAt])
+}
+
+enum AuditAction {
+  CREATED
+  UPDATED
+  CANCELLED
+}
+
+enum AuditEntity {
+  APPOINTMENT
+  CUSTOMER
+  SERVICE
+  PROFESSIONAL
+}
+
+/// Histórico somente de inclusão: a aplicação não oferece edição nem exclusão.
+model AuditLog {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  actorId        String?      @db.Uuid
+  /// Nome no momento da ação; continua legível se a conta mudar.
+  actorName      String
+  action         AuditAction
+  entity         AuditEntity
+  entityId       String       @db.Uuid
+  summary        String
+  /// Lista de { field, from, to }.
+  changes        Json
+  createdAt      DateTime     @default(now())
+
+  @@index([organizationId, createdAt, id])
 }

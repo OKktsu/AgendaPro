@@ -1,8 +1,15 @@
 import React from 'react';
-import { BadgeIcon, CalendarIcon, LogoutIcon, ScissorsIcon, UsersIcon } from '../common/Icons.js';
+import {
+  BadgeIcon,
+  CalendarIcon,
+  ClockIcon,
+  LogoutIcon,
+  ScissorsIcon,
+  UsersIcon,
+} from '../common/Icons.js';
 import { useAuth } from '../../context/useAuth.js';
 
-export type NavTab = 'agenda' | 'customers' | 'services' | 'team';
+export type NavTab = 'agenda' | 'customers' | 'services' | 'team' | 'history';
 
 interface SidebarProps {
   activeTab: NavTab;
@@ -29,6 +36,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'customers', label: 'Clientes', icon: <UsersIcon size={20} /> },
     { id: 'services', label: 'Serviços', icon: <ScissorsIcon size={20} /> },
     { id: 'team', label: 'Equipe', icon: <BadgeIcon size={20} /> },
+    ...(user?.role === 'OWNER'
+      ? [{ id: 'history' as const, label: 'Histórico', icon: <ClockIcon size={20} /> }]
+      : []),
   ];
 
   return (
