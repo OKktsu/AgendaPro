@@ -41,7 +41,18 @@ e histórico.
    está errada: confira os logs do pooler no Supabase.
 
    O serviço publicado usa o papel `agendapro_app`, dono apenas das tabelas da aplicação, em vez do
-   `postgres`. No pooler, o usuário fica `agendapro_app.ID_DO_PROJETO`.
+   `postgres`. Crie-o no **SQL Editor** antes da primeira publicação, trocando a senha:
+
+   ```sql
+   create extension if not exists btree_gist with schema extensions;
+   create role agendapro_app login password 'TROQUE_ESTA_SENHA';
+   grant connect on database postgres to agendapro_app;
+   grant usage, create on schema public to agendapro_app;
+   grant usage on schema extensions to agendapro_app;
+   grant agendapro_app to postgres with inherit true, set true;
+   ```
+
+   No pooler, o usuário fica `agendapro_app.ID_DO_PROJETO`.
 
 O projeto gratuito é pausado após cerca de uma semana com pouca atividade no banco.
 

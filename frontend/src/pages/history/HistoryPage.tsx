@@ -5,6 +5,7 @@ import { Badge } from '../../components/common/Badge.js';
 import { Button } from '../../components/common/Button.js';
 import { EmptyState } from '../../components/common/EmptyState.js';
 import { ClockIcon } from '../../components/common/Icons.js';
+import { LoadError } from '../../components/common/LoadError.js';
 import type { AuditEntity, AuditLogEntry } from '../../types/api.js';
 import { describeChange, formatDateTime } from './describeChange.js';
 
@@ -92,7 +93,7 @@ export const HistoryPage: React.FC = () => {
         </div>
       </div>
 
-      {errorMessage && (
+      {errorMessage && entries.length > 0 && (
         <Alert
           type="error"
           message={errorMessage}
@@ -107,7 +108,9 @@ export const HistoryPage: React.FC = () => {
           <span>Carregando histórico...</span>
         </div>
       ) : entries.length === 0 ? (
-        !errorMessage && (
+        errorMessage ? (
+          <LoadError message={errorMessage} onRetry={() => void load(entity)} />
+        ) : (
           <EmptyState
             icon={<ClockIcon size={48} />}
             title="Nenhuma alteração registrada"

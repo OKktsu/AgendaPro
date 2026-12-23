@@ -14,6 +14,7 @@ import { InvalidCredentialsError, loginBodySchema, loginUser } from './auth/logi
 import { signJwt, type TenantContext } from './auth/jwt.js';
 import {
   GoogleAuthenticationUnavailableError,
+  GooglePasswordRequiredError,
   GoogleRegistrationRequiredError,
   InvalidGoogleCredentialError,
   googleLoginBodySchema,
@@ -92,6 +93,7 @@ import {
   listAppointments,
   listAppointmentsQuerySchema,
   AppointmentConflictError,
+  AppointmentInPastError,
   AppointmentNotFoundError,
   AppointmentOutsideWorkScheduleError,
   CustomerNotFoundError,
@@ -123,6 +125,7 @@ type AppDependencies = {
   loginWithGoogle?: (
     identity: GoogleIdentity,
     secret: string,
+    password?: string,
   ) => ReturnType<typeof loginWithGoogleIdentity>;
   jwtSecret?: string;
   catalogDatabase?: CatalogDatabase;
@@ -162,7 +165,10 @@ export function buildApp(dependencies: AppDependencies = {}) {
     request.user && { id: request.user.id, name: request.user.name };
   const registerOwner = dependencies.registerOrganizationOwner ?? registerOrganizationOwner;
   const login = dependencies.loginUser ?? loginUser;
-  const loginWithGoogle = dependencies.loginWithGoogle ?? loginWithGoogleIdentity;
+  const loginWithGoogle =
+    dependencies.loginWithGoogle ??
+    ((identity: GoogleIdentity, secret: string, password?: string) =>
+      loginWithGoogleIdentity(identity, secret, undefined, password));
   const verifyGoogle = dependencies.verifyGoogleCredential ?? verifyGoogleCredential;
   const googleClientId = dependencies.googleClientId ?? process.env.GOOGLE_CLIENT_ID;
   const jwtSecret =
@@ -298,7 +304,7 @@ export function buildApp(dependencies: AppDependencies = {}) {
 
     try {
       const identity = await verifyGoogle(parsedBody.data.credential, googleClientId);
-      const result = await loginWithGoogle(identity, jwtSecret);
+      const result = await loginWithGoogle(identity, jwtSecret, parsedBody.data.password);
       return reply.code(200).send(result);
     } catch (error) {
       if (error instanceof TenantSelectionRequiredError)
@@ -308,6 +314,9 @@ export function buildApp(dependencies: AppDependencies = {}) {
           status: 'registration_required',
           profile: { email: error.identity.email, name: error.identity.name ?? '' },
         });
+      }
+      if (error instanceof GooglePasswordRequiredError) {
+        return reply.code(200).send({ status: 'password_required', message: error.message });
       }
       if (error instanceof GoogleAuthenticationUnavailableError) {
         return reply.code(503).send({ message: error.message });
@@ -326,6 +335,7 @@ export function buildApp(dependencies: AppDependencies = {}) {
           { reason: 'no_matching_account_or_google_link_conflict' },
           'Google sign-in rejected',
         );
+        if (parsedBody.data.password) return reply.code(401).send({ message: 'Senha incorreta.' });
         return reply.code(401).send({
           message:
             'Não foi possível autenticar com Google ou encontrar uma conta AgendaPro para este e-mail.',
@@ -930,7 +940,8 @@ export function buildApp(dependencies: AppDependencies = {}) {
       if (
         error instanceof ServiceNotProvidedByProfessionalError ||
         error instanceof InactiveResourceError ||
-        error instanceof AppointmentOutsideWorkScheduleError
+        error instanceof AppointmentOutsideWorkScheduleError ||
+        error instanceof AppointmentInPastError
       ) {
         return reply.code(400).send({ message: error.message });
       }

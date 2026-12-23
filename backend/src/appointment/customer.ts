@@ -13,6 +13,10 @@ import { prisma } from '../database/prisma.js';
 
 const CUSTOMER_FIELDS = ['name', 'phone', 'email'] as const;
 
+/** Números e a pontuação usual, com pelo menos 8 dígitos. */
+const PHONE_REGEX = /^\+?(?:[\s().-]*\d){8,}[\s().-]*$/;
+const PHONE_MESSAGE = 'O telefone deve ter só números, com pelo menos 8 dígitos.';
+
 export const customerParamsSchema = z.object({
   id: z.string().uuid('ID do cliente inválido.'),
 });
@@ -38,7 +42,8 @@ export const createCustomerSchema = z.object({
     })
     .trim()
     .min(8, 'O telefone deve ter no mínimo 8 caracteres.')
-    .max(20, 'O telefone deve ter no máximo 20 caracteres.'),
+    .max(20, 'O telefone deve ter no máximo 20 caracteres.')
+    .regex(PHONE_REGEX, PHONE_MESSAGE),
   email: z
     .string({
       invalid_type_error: 'O email deve ser uma string.',
@@ -67,6 +72,7 @@ export const updateCustomerSchema = z
       .trim()
       .min(8, 'O telefone deve ter no mínimo 8 caracteres.')
       .max(20, 'O telefone deve ter no máximo 20 caracteres.')
+      .regex(PHONE_REGEX, PHONE_MESSAGE)
       .optional(),
     email: z
       .string({
@@ -175,6 +181,31 @@ export async function updateCustomer(
   });
 }
 
+/** "João" -> "joao": a busca ignora acentos e maiúsculas. */
+function normalizeText(text: string) {
+  return text
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .toLowerCase();
+}
+
+function matchesSearch(customer: Customer, search: string) {
+  const term = normalizeText(search);
+  if (
+    [customer.name, customer.phone, customer.email ?? ''].some((v) =>
+      normalizeText(v).includes(term),
+    )
+  )
+    return true;
+  // "11984521109" encontra "(11) 98452-1109", mas só se a busca for um telefone.
+  const digits = search.replace(/\D/g, '');
+  return (
+    digits !== '' &&
+    !/[^\d\s()+.-]/.test(search) &&
+    customer.phone.replace(/\D/g, '').includes(digits)
+  );
+}
+
 export async function listCustomers(
   organizationId: string,
   filterOrDb?: ListCustomersFilter | CustomerDatabase,
@@ -190,23 +221,15 @@ export async function listCustomers(
     filter = filterOrDb as ListCustomersFilter;
   }
 
-  const where: Prisma.CustomerWhereInput = {
-    organizationId,
-  };
-
-  const searchTerm = filter?.search?.trim();
-  if (searchTerm) {
-    where.OR = [
-      { name: { contains: searchTerm, mode: 'insensitive' } },
-      { phone: { contains: searchTerm, mode: 'insensitive' } },
-      { email: { contains: searchTerm, mode: 'insensitive' } },
-    ];
-  }
-
-  return await db.customer.findMany({
-    where,
+  const customers = await db.customer.findMany({
+    where: { organizationId },
     orderBy: { name: 'asc' },
   });
+
+  // Filtra em memória: a tela sem busca já lê a mesma lista, e o PostgreSQL só ignora acentos com
+  // a extensão unaccent. Se uma empresa passar de alguns milhares de clientes, mover para o banco.
+  const searchTerm = filter?.search?.trim();
+  return searchTerm ? customers.filter((c) => matchesSearch(c, searchTerm)) : customers;
 }
 
 export async function getCustomer(

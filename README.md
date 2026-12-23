@@ -203,6 +203,10 @@ ID configurado e exige e-mail verificado. O token do Google nunca é usado diret
 AgendaPro: após a validação, o backend associa o identificador estável do Google (`sub`) a uma
 conta existente e emite o JWT próprio da aplicação.
 
+O cadastro por senha não confirma o e-mail, então uma conta criada assim só é vinculada ao Google
+depois que a pessoa informa a senha dela (`password_required`). Isso impede que alguém cadastre o
+e-mail de outra pessoa e mantenha acesso à conta quando ela entrar com o Google.
+
 Se não existe conta, o primeiro login retorna `registration_required` com nome e e-mail verificados
 e abre o cadastro de empresa. O usuário confirma a empresa e define uma senha local; o backend
 revalida a credencial Google, utiliza o e-mail verificado e cria a conta já vinculada, emitindo a sessão.

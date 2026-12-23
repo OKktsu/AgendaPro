@@ -4,9 +4,12 @@ import { z } from 'zod';
 import { prisma } from '../database/prisma.js';
 import { type AuthenticatedUser, signJwt } from './jwt.js';
 import { InvalidCredentialsError } from './login.js';
+import { verifyPassword } from './register.js';
 
 export const googleLoginBodySchema = z.object({
   credential: z.string().min(1).max(10_000),
+  /** Senha da conta já existente, exigida somente para vinculá-la ao Google. */
+  password: z.string().min(1).max(72).optional(),
 });
 
 export type GoogleIdentity = {
@@ -19,6 +22,23 @@ export class GoogleRegistrationRequiredError extends Error {
   constructor(readonly identity: GoogleIdentity) {
     super('Conclua seu cadastro para começar.');
   }
+}
+
+/**
+ * O cadastro por senha não confirma o e-mail: quem criou a conta pode não ser o dono dele. Vincular
+ * sem a senha colocaria o dono do e-mail dentro de uma conta que outra pessoa continua acessando.
+ */
+export class GooglePasswordRequiredError extends Error {
+  constructor() {
+    super('Já existe uma conta com este e-mail. Informe a senha dela para vincular ao Google.');
+    this.name = 'GooglePasswordRequiredError';
+  }
+}
+
+/** Confere a senha antes de vincular o Google a uma conta criada sem ele. */
+export async function assertCanLinkGoogle(password: string | undefined, passwordHash: string) {
+  if (password === undefined) throw new GooglePasswordRequiredError();
+  if (!(await verifyPassword(password, passwordHash))) throw new InvalidCredentialsError();
 }
 
 export class InvalidGoogleCredentialError extends Error {
@@ -77,6 +97,7 @@ export async function loginWithGoogleIdentity(
   identity: GoogleIdentity,
   jwtSecret = process.env.JWT_SECRET ?? 'agendapro-dev-secret-change-in-production',
   db: GoogleLoginDatabase = prisma,
+  password?: string,
 ) {
   const select = {
     id: true,
@@ -85,6 +106,7 @@ export async function loginWithGoogleIdentity(
     role: true,
     organizationId: true,
     googleSubject: true,
+    passwordHash: true,
   } as const;
 
   const linkedAccount = await db.user.findUnique({
@@ -107,6 +129,7 @@ export async function loginWithGoogleIdentity(
   }
 
   if (!user.googleSubject) {
+    await assertCanLinkGoogle(password, user.passwordHash);
     const linked = await db.user.updateMany({
       where: { id: user.id, googleSubject: null },
       data: { googleSubject: identity.subject },

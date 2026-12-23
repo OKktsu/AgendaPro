@@ -5,6 +5,7 @@ import { Button } from '../../components/common/Button.js';
 import { EmptyState } from '../../components/common/EmptyState.js';
 import { ClockIcon, EditIcon, PlusIcon, ScissorsIcon } from '../../components/common/Icons.js';
 import { Input } from '../../components/common/Input.js';
+import { LoadError } from '../../components/common/LoadError.js';
 import { Modal } from '../../components/common/Modal.js';
 import { useAuth } from '../../context/useAuth.js';
 import type { Service } from '../../types/api.js';
@@ -15,6 +16,7 @@ export const ServicesPage: React.FC = () => {
   const canEdit = user?.role === 'OWNER';
   const [services, setServices] = useState<Service[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -31,12 +33,13 @@ export const ServicesPage: React.FC = () => {
 
   const loadServices = async () => {
     setIsLoading(true);
+    setLoadError(null);
     try {
       const data = await servicesApi.list();
       setServices(data);
     } catch (err: unknown) {
       const error = err as { message?: string };
-      setErrorMessage(error.message || 'Falha ao carregar lista de serviços.');
+      setLoadError(error.message || 'Falha ao carregar lista de serviços.');
     } finally {
       setIsLoading(false);
     }
@@ -77,8 +80,8 @@ export const ServicesPage: React.FC = () => {
     }
 
     const priceInCents = parseReaisToCents(priceInReais);
-    if (priceInCents < 0) {
-      setErrorMessage('O preço deve ser maior ou igual a zero.');
+    if (priceInCents === null) {
+      setErrorMessage('Digite o preço só com números, por exemplo 85,00 ou 1.250,00.');
       return;
     }
 
@@ -152,6 +155,8 @@ export const ServicesPage: React.FC = () => {
           <div className="btn-spinner" style={{ width: 32, height: 32 }} />
           <span>Carregando serviços...</span>
         </div>
+      ) : loadError ? (
+        <LoadError message={loadError} onRetry={loadServices} />
       ) : services.length === 0 ? (
         <EmptyState
           icon={<ScissorsIcon size={48} />}
@@ -248,7 +253,7 @@ export const ServicesPage: React.FC = () => {
             value={priceInReais}
             onChange={(e) => setPriceInReais(e.target.value)}
             placeholder="Ex: 85,00"
-            helperText="Digite o valor em reais (será convertido para centavos no envio)."
+            inputMode="decimal"
           />
 
           {editingService && (

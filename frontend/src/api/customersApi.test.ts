@@ -178,7 +178,7 @@ describe('customersApi (list, create, update e fluxo de agendamento)', () => {
     });
 
     await expect(customersApi.update(customerId, { email: 'invalido' })).rejects.toThrow(
-      'Dados de cliente inválidos.',
+      'Formato de email inválido.',
     );
   });
 

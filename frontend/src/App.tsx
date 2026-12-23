@@ -3,6 +3,8 @@ import { AuthProvider } from './context/AuthContext.js';
 import { useAuth } from './context/useAuth.js';
 import { AppLayout } from './components/layout/AppLayout.js';
 import type { NavTab } from './components/layout/Sidebar.js';
+import { tabFromHash, tabToHash } from './components/layout/tabHash.js';
+import { LoadError } from './components/common/LoadError.js';
 import { AuthPage } from './pages/auth/AuthPage.js';
 import { readRecoveryToken } from './pages/auth/recoveryLink.js';
 import { ResetPasswordPage } from './pages/auth/ResetPasswordPage.js';
@@ -14,8 +16,19 @@ import { HistoryPage } from './pages/history/HistoryPage.js';
 import { OrganizationSelectionPage } from './pages/auth/OrganizationSelectionPage.js';
 
 const MainRouter: React.FC = () => {
-  const { isAuthenticated, isLoading, selection } = useAuth();
-  const [activeTab, setActiveTab] = useState<NavTab>('agenda');
+  const { user, isAuthenticated, isLoading, isOffline, retrySession, selection } = useAuth();
+  // A tela fica no endereço: recarregar a página a mantém, e o Voltar do navegador funciona.
+  const [hash, setHash] = useState(location.hash);
+  useEffect(() => {
+    const readHash = () => setHash(location.hash);
+    window.addEventListener('hashchange', readHash);
+    return () => window.removeEventListener('hashchange', readHash);
+  }, []);
+  const requestedTab = tabFromHash(hash);
+  const activeTab = requestedTab === 'history' && user?.role !== 'OWNER' ? 'agenda' : requestedTab;
+  const setActiveTab = (tab: NavTab) => {
+    location.hash = tabToHash(tab);
+  };
 
   if (isLoading) {
     return (
@@ -28,6 +41,17 @@ const MainRouter: React.FC = () => {
     );
   }
 
+  if (isOffline) {
+    return (
+      <div className="app-loading">
+        <LoadError
+          message="Sem conexão com o servidor. Você continua conectado: confira sua internet e tente de novo."
+          onRetry={() => void retrySession()}
+        />
+      </div>
+    );
+  }
+
   if (selection) return <OrganizationSelectionPage />;
   if (!isAuthenticated) {
     return <AuthPage />;
@@ -35,7 +59,7 @@ const MainRouter: React.FC = () => {
 
   return (
     <AppLayout activeTab={activeTab} onTabChange={setActiveTab}>
-      {activeTab === 'agenda' && <AgendaPage />}
+      {activeTab === 'agenda' && <AgendaPage onNavigate={setActiveTab} />}
       {activeTab === 'customers' && <CustomersPage />}
       {activeTab === 'services' && <ServicesPage />}
       {activeTab === 'team' && <TeamPage />}

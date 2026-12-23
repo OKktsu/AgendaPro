@@ -26,42 +26,18 @@ export function centsToReaisInput(priceInCents: number): string {
 }
 
 /**
- * Converte uma entrada em reais (string ou número) para valor inteiro em centavos.
- * Suporta formatos: "85", "85,00", "85.00", "1.250,50", "R$ 85,00".
+ * Converte um valor digitado em reais para centavos, ou null se não for um valor claro.
+ * Suporta "85", "85,00", "85.00", "1.250,50", "1 250,00" e "R$ 85,00".
  */
-export function parseReaisToCents(value: string | number): number {
-  if (typeof value === 'number') {
-    if (isNaN(value) || value < 0) return 0;
-    return Math.round(value * 100);
-  }
-
-  if (!value || typeof value !== 'string') {
-    return 0;
-  }
-
-  let cleaned = value.trim().replace(/^R\$\s?/, '');
-
-  if (!cleaned) {
-    return 0;
-  }
-
-  // Se tiver tanto ponto quanto vírgula (ex: 1.250,50)
-  if (cleaned.includes('.') && cleaned.includes(',')) {
-    cleaned = cleaned.replace(/\./g, '').replace(',', '.');
-  } else if (cleaned.includes(',')) {
-    // Apenas vírgula decimal (ex: 85,50)
-    cleaned = cleaned.replace(',', '.');
-  } else if (/^\d{1,3}(\.\d{3})+$/.test(cleaned)) {
-    // Apenas ponto de milhar (ex: 1.250)
-    cleaned = cleaned.replace(/\./g, '');
-  }
-
-  const num = parseFloat(cleaned);
-  if (isNaN(num) || num < 0) {
-    return 0;
-  }
-
-  return Math.round(num * 100);
+export function parseReaisToCents(value: string): number | null {
+  const cleaned = value.trim().replace(/^R\$\s*/i, '');
+  const match =
+    // Milhar opcional com ponto ou espaço, decimais com vírgula.
+    /^(\d{1,3}(?:[.\s]\d{3})+|\d+)(?:,(\d{1,2}))?$/.exec(cleaned) ??
+    // Decimais com ponto.
+    /^(\d+)\.(\d{1,2})$/.exec(cleaned);
+  if (!match) return null;
+  return Number(match[1].replace(/\D/g, '')) * 100 + Number((match[2] ?? '').padEnd(2, '0'));
 }
 
 /**

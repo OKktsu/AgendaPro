@@ -12,7 +12,7 @@ const showGoogle = import.meta.env.DEV || Boolean(import.meta.env.VITE_GOOGLE_CL
 
 export const AuthPage: React.FC = () => {
   const { login, loginWithGoogle, register, sessionNotice } = useAuth();
-  const [mode, setMode] = useState<'login' | 'register' | 'forgot'>('login');
+  const [mode, setMode] = useState<'login' | 'register' | 'forgot' | 'link'>('login');
 
   // Form states
   const [email, setEmail] = useState('');
@@ -58,6 +58,7 @@ export const AuthPage: React.FC = () => {
 
   const openMode = (next: 'login' | 'forgot') => {
     setMode(next);
+    setGoogleCredential(null);
     setErrorMessage(null);
     setSuccessMessage(null);
   };
@@ -76,6 +77,10 @@ export const AuthPage: React.FC = () => {
           setPassword('');
           setMode('register');
           setSuccessMessage('Conta Google confirmada! Cadastre sua empresa para começar.');
+        } else if ('status' in result && result.status === 'password_required') {
+          setGoogleCredential(credential);
+          setPassword('');
+          setMode('link');
         }
       } catch (err: unknown) {
         const error = err as { message?: string };
@@ -86,6 +91,21 @@ export const AuthPage: React.FC = () => {
     },
     [loginWithGoogle],
   );
+
+  const handleLinkSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!googleCredential) return;
+    setErrorMessage(null);
+    setIsLoading(true);
+    try {
+      await loginWithGoogle(googleCredential, password);
+    } catch (err: unknown) {
+      const error = err as { message?: string };
+      setErrorMessage(error.message || 'Não foi possível vincular a conta Google.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
 
   const handleGoogleError = useCallback((message: string) => {
     setErrorMessage(message);
@@ -116,9 +136,14 @@ export const AuthPage: React.FC = () => {
         return;
       }
 
-      setSuccessMessage('Empresa cadastrada com sucesso! Entre com sua senha para começar.');
-      setMode('login');
-      setPassword('');
+      try {
+        await login({ email, password });
+      } catch {
+        // A empresa já existe: um erro de cadastro aqui levaria a pessoa a tentar de novo.
+        setSuccessMessage('Empresa cadastrada com sucesso! Entre com sua senha para começar.');
+        setMode('login');
+        setPassword('');
+      }
     } catch (err: unknown) {
       const error = err as { message?: string };
       setErrorMessage(error.message || 'Erro ao cadastrar empresa.');
@@ -130,11 +155,13 @@ export const AuthPage: React.FC = () => {
   return (
     <AuthShell
       title={
-        mode === 'forgot'
-          ? 'Recuperar senha'
-          : mode === 'register'
-            ? 'Cadastre sua empresa'
-            : 'Entre na sua agenda'
+        mode === 'link'
+          ? 'Vincular ao Google'
+          : mode === 'forgot'
+            ? 'Recuperar senha'
+            : mode === 'register'
+              ? 'Cadastre sua empresa'
+              : 'Entre na sua agenda'
       }
       subtitle="Sistema de agendamento e gestão para negócios de serviços"
     >
@@ -160,6 +187,7 @@ export const AuthPage: React.FC = () => {
           aria-selected={mode === 'register'}
           className={`auth-tab ${mode === 'register' ? 'auth-tab-active' : ''}`}
           onClick={() => {
+            if (mode === 'link') setGoogleCredential(null);
             setMode('register');
             setErrorMessage(null);
           }}
@@ -187,7 +215,35 @@ export const AuthPage: React.FC = () => {
       )}
 
       {/* Form Body */}
-      {mode === 'forgot' ? (
+      {mode === 'link' ? (
+        <form onSubmit={handleLinkSubmit} className="auth-form">
+          <p className="auth-hint">
+            Já existe uma conta com o e-mail do seu Google, criada com senha. Informe essa senha uma
+            vez para vincular. Se não foi você que criou a conta ou não lembra a senha, crie uma
+            nova em “Esqueci minha senha”.
+          </p>
+          <Input
+            label="Senha da conta"
+            type="password"
+            required
+            autoComplete="current-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="••••••••"
+          />
+          <Button type="submit" size="lg" className="w-full mt-2" isLoading={isLoading}>
+            Vincular e entrar
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            className="w-full"
+            onClick={() => openMode('forgot')}
+          >
+            Esqueci minha senha
+          </Button>
+        </form>
+      ) : mode === 'forgot' ? (
         <form onSubmit={handleForgotSubmit} className="auth-form">
           <p className="auth-hint">
             Informe o e-mail da sua conta. Enviaremos um link para você criar uma nova senha.

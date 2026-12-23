@@ -147,6 +147,8 @@ export function isTimeOverlapping(
 }
 
 export type WorkScheduleDatabase = AuditWriter & {
+  // Ausente somente nos doubles em memória.
+  $executeRaw?: (query: TemplateStringsArray, ...values: unknown[]) => Promise<number>;
   $transaction?: <T>(fn: (tx: WorkScheduleDatabase) => Promise<T>) => Promise<T>;
   professional: {
     findFirst: (args: Prisma.ProfessionalFindFirstArgs) => Promise<Professional | null>;
@@ -181,27 +183,31 @@ export async function createWorkSchedule(
     throw new NotFoundError('Profissional não encontrado na organização.');
   }
 
-  const existingSchedules = await db.professionalWorkSchedule.findMany({
-    where: {
-      professionalId,
-      weekday: input.weekday,
-    },
-  });
-
-  const hasConflict = existingSchedules.some((existing) =>
-    isTimeOverlapping(
-      { startTime: input.startTime, endTime: input.endTime },
-      { startTime: existing.startTime, endTime: existing.endTime },
-    ),
-  );
-
-  if (hasConflict) {
-    throw new ScheduleConflictError(
-      'Já existe um horário de trabalho conflitante ou sobreposto para este profissional neste dia.',
-    );
-  }
-
   return await inTransaction(db, async (tx) => {
+    // Cadastros simultâneos do mesmo profissional entram em fila; sem isto, ambos passariam na
+    // verificação abaixo.
+    if (tx.$executeRaw)
+      await tx.$executeRaw`SELECT 1 FROM "Professional" WHERE "id" = ${professionalId}::uuid FOR UPDATE`;
+    const existingSchedules = await tx.professionalWorkSchedule.findMany({
+      where: {
+        professionalId,
+        weekday: input.weekday,
+      },
+    });
+
+    const hasConflict = existingSchedules.some((existing) =>
+      isTimeOverlapping(
+        { startTime: input.startTime, endTime: input.endTime },
+        { startTime: existing.startTime, endTime: existing.endTime },
+      ),
+    );
+
+    if (hasConflict) {
+      throw new ScheduleConflictError(
+        'Já existe um horário de trabalho conflitante ou sobreposto para este profissional neste dia.',
+      );
+    }
+
     const schedule = await tx.professionalWorkSchedule.create({
       data: {
         professionalId,

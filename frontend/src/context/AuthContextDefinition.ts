@@ -17,13 +17,16 @@ export interface AuthContextType {
   selection: OrganizationSelection | null;
   canSwitchOrganization: boolean;
   sessionVersion: number;
-  /** Motivo de o usuário ter voltado ao login sem pedir (sessão expirada, API fora do ar). */
+  /** Motivo de o usuário ter voltado ao login sem pedir (sessão expirada). */
   sessionNotice: string | null;
+  /** A sessão salva não pôde ser conferida por falta de conexão. */
+  isOffline: boolean;
+  retrySession: () => Promise<void>;
   selectOrganization: (id: string) => Promise<void>;
   beginOrganizationSwitch: () => Promise<void>;
   cancelSelection: () => void;
   login: (credentials: { email: string; password: string }) => Promise<PasswordLoginResponse>;
-  loginWithGoogle: (credential: string) => Promise<GoogleLoginResponse>;
+  loginWithGoogle: (credential: string, password?: string) => Promise<GoogleLoginResponse>;
   register: (data: {
     organizationName: string;
     name: string;

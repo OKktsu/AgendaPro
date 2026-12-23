@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useLayoutEffect, useRef } from 'react';
 import { CloseIcon } from './Icons.js';
 
 export interface ModalProps {
@@ -16,34 +16,40 @@ export const Modal: React.FC<ModalProps> = ({
   children,
   maxWidth = '540px',
 }) => {
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen) {
-        onClose();
-      }
-    };
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const pressedBackdrop = useRef(false);
 
-    if (isOpen) {
-      document.body.style.overflow = 'hidden';
-      window.addEventListener('keydown', handleKeyDown);
-    }
-
+  // <dialog> modal: o navegador prende o foco dentro dele e o devolve a quem o abriu ao fechar.
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current;
+    if (!isOpen || !dialog) return;
+    dialog.showModal();
+    dialog.querySelector<HTMLElement>('.modal-body :is(input, select, button):enabled')?.focus();
+    document.body.style.overflow = 'hidden';
     return () => {
+      dialog.close();
       document.body.style.overflow = '';
-      window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
   return (
-    <div
+    <dialog
+      ref={dialogRef}
       className="modal-backdrop"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+      // Selecionar um texto e soltar o mouse fora não pode fechar o formulário: o clique precisa
+      // começar e terminar no fundo.
+      onMouseDown={(e) => {
+        pressedBackdrop.current = e.target === e.currentTarget;
       }}
-      role="dialog"
-      aria-modal="true"
+      onClick={(e) => {
+        if (pressedBackdrop.current && e.target === e.currentTarget) onClose();
+      }}
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
       aria-labelledby="modal-title"
     >
       <div className="modal-container" style={{ maxWidth }}>
@@ -62,6 +68,6 @@ export const Modal: React.FC<ModalProps> = ({
         </div>
         <div className="modal-body">{children}</div>
       </div>
-    </div>
+    </dialog>
   );
 };

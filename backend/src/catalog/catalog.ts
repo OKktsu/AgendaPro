@@ -12,24 +12,34 @@ import {
 import { prisma } from '../database/prisma.js';
 
 const SERVICE_FIELDS = ['name', 'durationMinutes', 'priceInCents', 'active'] as const;
+/** Um atendimento não atravessa a meia-noite. */
+const MAX_DURATION_MINUTES = 24 * 60;
+/** R$ 100.000,00: bem acima de qualquer serviço e dentro do inteiro de 32 bits do banco. */
+const MAX_PRICE_IN_CENTS = 10_000_000;
 const PROFESSIONAL_FIELDS = ['name', 'active'] as const;
 
 export const createServiceSchema = z.object({
-  name: z.string().trim().min(1, 'O nome do serviço é obrigatório.').max(120),
+  name: z
+    .string()
+    .trim()
+    .min(1, 'O nome do serviço é obrigatório.')
+    .max(120, 'O nome do serviço deve ter no máximo 120 caracteres.'),
   durationMinutes: z
     .number({
       required_error: 'A duração é obrigatória.',
       invalid_type_error: 'A duração deve ser um número inteiro em minutos.',
     })
     .int('A duração deve ser um número inteiro de minutos.')
-    .positive('A duração deve ser maior que zero.'),
+    .positive('A duração deve ser maior que zero.')
+    .max(MAX_DURATION_MINUTES, 'A duração deve ser de no máximo 24 horas (1440 minutos).'),
   priceInCents: z
     .number({
       required_error: 'O preço é obrigatório.',
       invalid_type_error: 'O preço deve ser um número inteiro em centavos.',
     })
     .int('O preço deve ser um número inteiro em centavos.')
-    .min(0, 'O preço deve ser maior ou igual a zero.'),
+    .min(0, 'O preço deve ser maior ou igual a zero.')
+    .max(MAX_PRICE_IN_CENTS, 'O preço deve ser de no máximo R$ 100.000,00.'),
   active: z.boolean().optional().default(true),
 });
 
@@ -43,7 +53,11 @@ export const updateServiceSchema = createServiceSchema
   .refine((data) => Object.values(data).some((value) => value !== undefined), requireSomeField);
 
 export const createProfessionalSchema = z.object({
-  name: z.string().trim().min(1, 'O nome do profissional é obrigatório.').max(120),
+  name: z
+    .string()
+    .trim()
+    .min(1, 'O nome do profissional é obrigatório.')
+    .max(120, 'O nome do profissional deve ter no máximo 120 caracteres.'),
   active: z.boolean().optional().default(true),
 });
 

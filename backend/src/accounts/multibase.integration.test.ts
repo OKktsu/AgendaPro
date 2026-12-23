@@ -392,6 +392,7 @@ describe.skipIf(process.env.MULTIBASE_INTEGRATION !== '1')(
       const result = await loginWithGoogle!(
         { subject: googleSubject, email: account.email },
         'lab-jwt-only',
+        'LabPassword123!',
       );
 
       expect(result.user).toMatchObject({

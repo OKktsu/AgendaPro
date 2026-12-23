@@ -15,6 +15,7 @@ import { prisma } from '../database/prisma.js';
 import { retryTransaction } from '../database/retry-transaction.js';
 import {
   assertAcceptsAppointments,
+  isValidCalendarDate,
   SCHEDULE_DEFAULT_TIMEZONE,
   ServiceNotProvidedByProfessionalError,
   timeToMinutes,
@@ -83,8 +84,16 @@ export const createAppointmentSchema = z.object({
       required_error: 'O horário de início (startsAt) é obrigatório.',
       invalid_type_error: 'O horário de início deve ser uma string ISO 8601.',
     })
-    .refine((val) => !isNaN(parseAppointmentDate(val).getTime()), {
-      message: 'Data/horário de início inválido.',
+    .refine(
+      (val) => {
+        const date = parseAppointmentDate(val);
+        // O JavaScript aceita 30/02 e o converte em 02/03: o dia escrito precisa existir.
+        return !isNaN(date.getTime()) && isValidCalendarDate(val.trim().slice(0, 10));
+      },
+      { message: 'Data/horário de início inválido.' },
+    )
+    .refine((val) => parseAppointmentDate(val).getTime() % 60_000 === 0, {
+      message: 'O horário de início deve ser um minuto exato, sem segundos.',
     }),
 });
 
@@ -162,6 +171,13 @@ export class AppointmentOutsideWorkScheduleError extends Error {
   ) {
     super(message);
     this.name = 'AppointmentOutsideWorkScheduleError';
+  }
+}
+
+export class AppointmentInPastError extends Error {
+  constructor() {
+    super('Este horário já passou. Escolha outro.');
+    this.name = 'AppointmentInPastError';
   }
 }
 
@@ -266,6 +282,7 @@ export async function createAppointment(
   }
 
   const startsAt = parseAppointmentDate(input.startsAt);
+  if (startsAt.getTime() <= Date.now()) throw new AppointmentInPastError();
   const endsAt = new Date(startsAt.getTime() + service.durationMinutes * 60 * 1000);
 
   // Verificar jornada de trabalho no fuso horário comercial

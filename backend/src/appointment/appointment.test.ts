@@ -8,14 +8,16 @@ import type {
   Service,
   Weekday,
 } from '@prisma/client';
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import {
   cancelAppointment,
   createAppointment,
+  createAppointmentSchema,
   listAppointments,
   parseAppointmentDate,
   AppointmentConflictError,
+  AppointmentInPastError,
   AppointmentNotFoundError,
   AppointmentOutsideWorkScheduleError,
   CustomerNotFoundError,
@@ -33,6 +35,31 @@ import {
 } from './customer.js';
 import { buildApp } from '../app.js';
 import { signJwt } from '../auth/jwt.js';
+
+// Os cenários usam datas fixas de setembro de 2026; só o relógio é simulado, não os timers.
+beforeAll(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-09-01T12:00:00-03:00') });
+});
+afterAll(() => {
+  vi.useRealTimers();
+});
+
+describe('createAppointmentSchema', () => {
+  const ids = {
+    customerId: '11111111-1111-4111-8111-111111111111',
+    professionalId: '22222222-2222-4222-8222-222222222222',
+    serviceId: '33333333-3333-4333-8333-333333333333',
+  };
+  it.each([
+    ['2026-09-23T10:00:00-03:00', true],
+    ['2026-09-23T13:00:00.000Z', true],
+    ['2026-02-30T10:00:00-03:00', false],
+    ['2026-09-31T10:00', false],
+    ['2026-09-23T13:07:33-03:00', false],
+  ])('%s é aceito: %s', (startsAt, accepted) => {
+    expect(createAppointmentSchema.safeParse({ ...ids, startsAt }).success).toBe(accepted);
+  });
+});
 
 function createMockAppointmentDb(): AppointmentDatabase &
   CustomerDatabase & {
@@ -380,6 +407,14 @@ describe('Domínio de Clientes (Customer)', () => {
     expect(byEmail).toHaveLength(1);
     expect(byEmail[0].name).toBe('Bruno Santos');
 
+    // Acentos, maiúsculas e pontuação do telefone não atrapalham
+    await createCustomer({ name: 'João Peçanha', phone: '(11) 98452-1109' }, orgA, db);
+    for (const search of ['joao', 'JOÃO', 'pecanha', '11984521109', '98452 1109']) {
+      expect(await listCustomers(orgA, { search }, db)).toMatchObject([{ name: 'João Peçanha' }]);
+    }
+    // Dígitos no meio de um nome ou e-mail não são tratados como telefone
+    expect(await listCustomers(orgA, { search: 'ana98452' }, db)).toEqual([]);
+
     // Busca de termo que só existe na organização B não retorna nada para a organização A
     const crossOrg = await listCustomers(orgA, { search: 'outraempresa' }, db);
     expect(crossOrg).toHaveLength(0);
@@ -590,6 +625,24 @@ describe('Domínio de Reservas (Appointment)', () => {
         db,
       ),
     ).rejects.toThrow(ServiceNotProvidedByProfessionalError);
+  });
+
+  it('rejeita horário que já passou', async () => {
+    const db = createMockAppointmentDb();
+    const { custA, profA, servCorte } = setupTestData(db);
+    await expect(
+      createAppointment(
+        {
+          customerId: custA.id,
+          professionalId: profA.id,
+          serviceId: servCorte.id,
+          startsAt: '2026-08-26T10:00:00-03:00',
+        },
+        orgA,
+        db,
+      ),
+    ).rejects.toThrow(AppointmentInPastError);
+    expect(db.appointments).toHaveLength(0);
   });
 
   it('rejeita agendamento fora da jornada de trabalho (400)', async () => {
