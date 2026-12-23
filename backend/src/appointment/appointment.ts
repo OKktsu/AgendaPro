@@ -12,7 +12,12 @@ import { z } from 'zod';
 
 import { prisma } from '../database/prisma.js';
 import { retryTransaction } from '../database/retry-transaction.js';
-import { SCHEDULE_DEFAULT_TIMEZONE, timeToMinutes } from '../schedule/availability.js';
+import {
+  assertAcceptsAppointments,
+  SCHEDULE_DEFAULT_TIMEZONE,
+  ServiceNotProvidedByProfessionalError,
+  timeToMinutes,
+} from '../schedule/availability.js';
 import { CustomerNotFoundError } from './customer.js';
 import { recordReminder, cancelReminder, type ReminderSql } from '../queue/reminder-store.js';
 
@@ -22,6 +27,10 @@ export function parseAppointmentDate(input: string | Date): Date {
   }
   if (typeof input === 'string') {
     const trimmed = input.trim();
+    // Data sem horário: início do dia comercial. Sem isto, "-24" de "2026-09-24" pareceria offset.
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+      return new Date(`${trimmed}T00:00:00-03:00`);
+    }
     // Se não tiver indicador de timezone (Z ou offset +/-HH:mm),
     // assume o fuso horário padrão America/Sao_Paulo (-03:00)
     if (!/(?:Z|[+-]\d{2}(?::?\d{2})?)$/i.test(trimmed)) {
@@ -130,7 +139,7 @@ export const listAppointmentsQuerySchema = z
 
 export type ListAppointmentsFilters = z.infer<typeof listAppointmentsQuerySchema>;
 
-export { CustomerNotFoundError };
+export { CustomerNotFoundError, ServiceNotProvidedByProfessionalError };
 
 export class ProfessionalNotFoundError extends Error {
   constructor(message: string = 'Profissional não encontrado na organização.') {
@@ -143,13 +152,6 @@ export class ServiceNotFoundError extends Error {
   constructor(message: string = 'Serviço não encontrado na organização.') {
     super(message);
     this.name = 'ServiceNotFoundError';
-  }
-}
-
-export class ServiceNotProvidedByProfessionalError extends Error {
-  constructor(message: string = 'O profissional selecionado não executa este serviço.') {
-    super(message);
-    this.name = 'ServiceNotProvidedByProfessionalError';
   }
 }
 
@@ -238,6 +240,8 @@ export async function createAppointment(
   if (!service) {
     throw new ServiceNotFoundError('Serviço não encontrado na organização.');
   }
+
+  assertAcceptsAppointments(professional, service);
 
   const professionalService = await db.professionalService.findFirst({
     where: {

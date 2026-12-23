@@ -31,6 +31,8 @@ import {
   updateCustomer,
   type CustomerDatabase,
 } from './customer.js';
+import { buildApp } from '../app.js';
+import { signJwt } from '../auth/jwt.js';
 
 function createMockAppointmentDb(): AppointmentDatabase &
   CustomerDatabase & {
@@ -728,6 +730,59 @@ describe('Domínio de Reservas (Appointment)', () => {
       db,
     );
     expect(newApt.status).toBe('SCHEDULED');
+  });
+
+  it('recusa nova reserva com profissional ou serviço inativo', async () => {
+    const db = createMockAppointmentDb();
+    const { custA, profA, servCorte } = setupTestData(db);
+    const input = {
+      customerId: custA.id,
+      professionalId: profA.id,
+      serviceId: servCorte.id,
+      startsAt: '2026-09-23T10:00:00-03:00',
+    };
+
+    profA.active = false;
+    await expect(createAppointment(input, orgA, db)).rejects.toThrow('profissional está inativo');
+
+    profA.active = true;
+    servCorte.active = false;
+    await expect(createAppointment(input, orgA, db)).rejects.toThrow('serviço está inativo');
+    expect(db.appointments).toHaveLength(0);
+  });
+
+  it('POST /appointments responde 400 quando o profissional não executa o serviço', async () => {
+    const db = createMockAppointmentDb();
+    const customerId = '11111111-1111-4111-8111-111111111111';
+    const professionalId = '22222222-2222-4222-8222-222222222222';
+    const serviceId = '33333333-3333-4333-8333-333333333333';
+    const { custA, profA, servCorte } = setupTestData(db);
+    custA.id = customerId;
+    profA.id = professionalId;
+    servCorte.id = serviceId;
+    db.professionalServices.length = 0;
+    const jwtSecret = 'jwt-secret-test-appointments';
+    const app = buildApp({ jwtSecret, appointmentDatabase: db });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/appointments',
+      headers: {
+        authorization: `Bearer ${signJwt(
+          { id: 'u', name: 'Dono', email: 'd@a.test', role: 'OWNER', organizationId: orgA },
+          jwtSecret,
+        )}`,
+      },
+      payload: { customerId, professionalId, serviceId, startsAt: '2026-09-23T10:00:00-03:00' },
+    });
+    await app.close();
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json().message).toContain('não executa este serviço');
+  });
+
+  it('data sem horário representa o início do dia em São Paulo', () => {
+    expect(parseAppointmentDate('2026-09-24').toISOString()).toBe('2026-09-24T03:00:00.000Z');
   });
 
   it('cancelamento de reserva inexistente lança AppointmentNotFoundError (404)', async () => {

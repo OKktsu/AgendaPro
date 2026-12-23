@@ -19,6 +19,13 @@ export function formatCurrency(priceInCents: number): string {
 }
 
 /**
+ * Valor em centavos no formato usado pelos campos de edição. Ex: 8550 -> "85,50"
+ */
+export function centsToReaisInput(priceInCents: number): string {
+  return (priceInCents / 100).toFixed(2).replace('.', ',');
+}
+
+/**
  * Converte uma entrada em reais (string ou número) para valor inteiro em centavos.
  * Suporta formatos: "85", "85,00", "85.00", "1.250,50", "R$ 85,00".
  */
@@ -44,6 +51,9 @@ export function parseReaisToCents(value: string | number): number {
   } else if (cleaned.includes(',')) {
     // Apenas vírgula decimal (ex: 85,50)
     cleaned = cleaned.replace(',', '.');
+  } else if (/^\d{1,3}(\.\d{3})+$/.test(cleaned)) {
+    // Apenas ponto de milhar (ex: 1.250)
+    cleaned = cleaned.replace(/\./g, '');
   }
 
   const num = parseFloat(cleaned);
@@ -52,6 +62,13 @@ export function parseReaisToCents(value: string | number): number {
   }
 
   return Math.round(num * 100);
+}
+
+/**
+ * Duração real de uma reserva, em minutos. Não muda quando o serviço é editado depois.
+ */
+export function getDurationMinutes(startsAt: string, endsAt: string): number {
+  return Math.round((new Date(endsAt).getTime() - new Date(startsAt).getTime()) / 60000);
 }
 
 /**

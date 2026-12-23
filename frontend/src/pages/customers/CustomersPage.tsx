@@ -152,6 +152,15 @@ export const CustomersPage: React.FC = () => {
     return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
   };
 
+  const errorAlert = errorMessage ? (
+    <Alert
+      type="error"
+      message={errorMessage}
+      onClose={() => setErrorMessage(null)}
+      className="mb-4"
+    />
+  ) : null;
+
   return (
     <div className="page-container">
       {/* Header */}
@@ -182,14 +191,7 @@ export const CustomersPage: React.FC = () => {
           className="mb-4"
         />
       )}
-      {errorMessage && (
-        <Alert
-          type="error"
-          message={errorMessage}
-          onClose={() => setErrorMessage(null)}
-          className="mb-4"
-        />
-      )}
+      {!isModalOpen && !isEditModalOpen && errorAlert}
 
       {/* Barra de Busca */}
       <div className="mb-6 flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between">
@@ -305,6 +307,7 @@ export const CustomersPage: React.FC = () => {
       {/* Modal Cadastro de Cliente */}
       <Modal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} title="Novo Cliente">
         <form onSubmit={handleCreateCustomer} className="modal-form">
+          {errorAlert}
           <Input
             label="Nome do Cliente"
             type="text"
@@ -363,6 +366,7 @@ export const CustomersPage: React.FC = () => {
         title="Editar Cliente"
       >
         <form onSubmit={handleUpdateCustomer} className="modal-form">
+          {errorAlert}
           <Input
             label="Nome do Cliente"
             type="text"

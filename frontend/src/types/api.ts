@@ -69,6 +69,8 @@ export interface CreateServiceInput {
   active?: boolean;
 }
 
+export type UpdateServiceInput = Partial<CreateServiceInput>;
+
 export interface ProfessionalServiceRelation {
   professionalId: string;
   serviceId: string;
@@ -93,6 +95,8 @@ export interface CreateProfessionalInput {
   name: string;
   active?: boolean;
 }
+
+export type UpdateProfessionalInput = Partial<CreateProfessionalInput>;
 
 export type Weekday =
   'MONDAY' | 'TUESDAY' | 'WEDNESDAY' | 'THURSDAY' | 'FRIDAY' | 'SATURDAY' | 'SUNDAY';

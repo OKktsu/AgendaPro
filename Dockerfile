@@ -25,6 +25,10 @@ ENV PORT=3000
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/backend/dist ./backend/dist
 COPY --from=build /app/backend/package.json ./backend/package.json
+# Permite aplicar as migrations com esta mesma imagem antes de iniciar a versão nova.
+COPY --from=build /app/backend/prisma ./backend/prisma
+
+USER node
 
 EXPOSE 3000
 

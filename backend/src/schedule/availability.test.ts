@@ -6,7 +6,7 @@ import type {
   ProfessionalWorkSchedule,
   Service,
 } from '@prisma/client';
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import {
   availabilityQuerySchema,
@@ -21,6 +21,14 @@ import {
   timeToMinutes,
   type AvailabilityDatabase,
 } from './availability.js';
+
+// Os cenários usam datas fixas de setembro de 2026; só o relógio é simulado, não os timers.
+beforeAll(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-09-01T12:00:00-03:00') });
+});
+afterAll(() => {
+  vi.useRealTimers();
+});
 
 describe('Funções Puras de Disponibilidade', () => {
   describe('timeToMinutes e minutesToTime', () => {
@@ -602,5 +610,37 @@ describe('Serviço getAvailability (Lógica de orquestração com banco em memó
     expect(result.availableSlots).toContain('10:00');
     expect(result.availableSlots).toContain('10:30');
     expect(result.availableSlots).toHaveLength(10);
+  });
+
+  it('no dia corrente oferece somente horários que ainda não começaram', async () => {
+    const db = createMockDb();
+    db.schedules.push({
+      id: 'sched-1',
+      professionalId: profA.id,
+      weekday: 'WEDNESDAY',
+      startTime: '09:00',
+      endTime: '12:00',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    const query = { professionalId: profA.id, serviceId: serviceCorte.id, date: '2026-09-23' };
+
+    const during = await getAvailability(query, orgA, db, new Date('2026-09-23T10:30:00-03:00'));
+    expect(during.availableSlots).toEqual(['10:45', '11:00', '11:15']);
+
+    const nextDay = await getAvailability(query, orgA, db, new Date('2026-09-24T08:00:00-03:00'));
+    expect(nextDay.availableSlots).toEqual([]);
+  });
+
+  it('não oferece horários de profissional ou serviço inativo', async () => {
+    const db = createMockDb();
+    const query = { professionalId: profA.id, serviceId: serviceCorte.id, date: '2026-09-23' };
+
+    db.professional.findFirst = async () => ({ ...profA, active: false });
+    await expect(getAvailability(query, orgA, db)).rejects.toThrow('profissional está inativo');
+
+    db.professional.findFirst = async () => profA;
+    db.service.findFirst = async () => ({ ...serviceCorte, active: false });
+    await expect(getAvailability(query, orgA, db)).rejects.toThrow('serviço está inativo');
   });
 });

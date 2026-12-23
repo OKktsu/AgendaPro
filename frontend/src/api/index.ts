@@ -18,6 +18,8 @@ import type {
   ProfessionalWithServices,
   Service,
   UpdateCustomerInput,
+  UpdateProfessionalInput,
+  UpdateServiceInput,
   WorkSchedule,
 } from '../types/api.js';
 
@@ -90,6 +92,14 @@ export const servicesApi = {
     });
     return res.service;
   },
+
+  async update(id: string, data: UpdateServiceInput): Promise<Service> {
+    const res = await apiFetch<{ service: Service }>(`/services/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    });
+    return res.service;
+  },
 };
 
 /* ==========================================================================
@@ -109,9 +119,23 @@ export const professionalsApi = {
     return res.professional;
   },
 
+  async update(id: string, data: UpdateProfessionalInput): Promise<Professional> {
+    const res = await apiFetch<{ professional: Professional }>(`/professionals/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    });
+    return res.professional;
+  },
+
   async assignService(professionalId: string, serviceId: string): Promise<void> {
     await apiFetch(`/professionals/${professionalId}/services/${serviceId}`, {
       method: 'POST',
+    });
+  },
+
+  async unassignService(professionalId: string, serviceId: string): Promise<void> {
+    await apiFetch(`/professionals/${professionalId}/services/${serviceId}`, {
+      method: 'DELETE',
     });
   },
 

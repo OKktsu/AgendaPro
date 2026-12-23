@@ -7,7 +7,7 @@ import { useAuth } from '../../context/useAuth.js';
 import { GoogleSignInButton } from './GoogleSignInButton.js';
 
 export const AuthPage: React.FC = () => {
-  const { login, loginWithGoogle, register } = useAuth();
+  const { login, loginWithGoogle, register, sessionNotice } = useAuth();
   const [mode, setMode] = useState<'login' | 'register'>('login');
 
   // Form states
@@ -19,7 +19,7 @@ export const AuthPage: React.FC = () => {
 
   // Status states
   const [isLoading, setIsLoading] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(sessionNotice);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
   const handleLoginSubmit = async (e: React.FormEvent) => {

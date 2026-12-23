@@ -160,6 +160,26 @@ export class ServiceNotProvidedByProfessionalError extends Error {
   }
 }
 
+/** Profissional ou serviço desativado: o histórico permanece, mas não recebe novas reservas. */
+export class InactiveResourceError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'InactiveResourceError';
+  }
+}
+
+export function assertAcceptsAppointments(
+  professional: { active: boolean },
+  service: { active: boolean },
+) {
+  if (!professional.active) {
+    throw new InactiveResourceError('Este profissional está inativo e não recebe novas reservas.');
+  }
+  if (!service.active) {
+    throw new InactiveResourceError('Este serviço está inativo e não recebe novas reservas.');
+  }
+}
+
 export type AvailabilityDatabase = {
   professional: {
     findFirst: (args: Prisma.ProfessionalFindFirstArgs) => Promise<Professional | null>;
@@ -197,6 +217,7 @@ export async function getAvailability(
   query: z.infer<typeof availabilityQuerySchema>,
   organizationId: string,
   db: AvailabilityDatabase = prisma,
+  now: Date = new Date(),
 ): Promise<AvailabilityResult> {
   const professional = await db.professional.findFirst({
     where: {
@@ -219,6 +240,8 @@ export async function getAvailability(
   if (!service) {
     throw new NotFoundError('Serviço não encontrado na organização.');
   }
+
+  assertAcceptsAppointments(professional, service);
 
   const professionalService = await db.professionalService.findFirst({
     where: {
@@ -249,12 +272,17 @@ export async function getAvailability(
     intervalMinutes: 15,
   });
 
-  // Buscar reservas ativas do profissional para remover horários ocupados
+  const dayStart = new Date(`${query.date}T00:00:00-03:00`);
+  const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
+
+  // Buscar reservas ativas do profissional no dia para remover horários ocupados
   const appointments = db.appointment
     ? await db.appointment.findMany({
         where: {
           professionalId: query.professionalId,
           status: 'SCHEDULED',
+          startsAt: { lt: dayEnd },
+          endsAt: { gt: dayStart },
         },
       })
     : [];
@@ -262,6 +290,7 @@ export async function getAvailability(
   const availableSlots = slots.filter((slot) => {
     // Horário do slot no fuso padrão America/Sao_Paulo (-03:00)
     const slotStart = new Date(`${query.date}T${slot}:00-03:00`);
+    if (slotStart <= now) return false;
     const slotEnd = new Date(slotStart.getTime() + service.durationMinutes * 60 * 1000);
 
     const hasConflict = appointments.some((apt) => {

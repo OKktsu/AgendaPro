@@ -24,6 +24,8 @@ describe.skipIf(process.env.MULTIBASE_INTEGRATION !== '1')(
     const accounts = new AccountsClient({ datasources: { db: { url: accountsUrl } } });
     const runtime = createAccountsRuntime(accountsUrl, JSON.stringify(urls));
     const app = buildApp({
+      // Este cenário faz muitos logins seguidos; o limite tem testes próprios.
+      authRateLimit: 1000,
       ...runtime.dependencies,
       jwtSecret: 'lab-jwt-only',
       verifyGoogleCredential: async (credential) => {

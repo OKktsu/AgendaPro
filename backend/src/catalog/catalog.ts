@@ -22,9 +22,31 @@ export const createServiceSchema = z.object({
   active: z.boolean().optional().default(true),
 });
 
+const requireSomeField = {
+  message: 'Pelo menos um campo deve ser informado para atualização.',
+};
+
+export const updateServiceSchema = createServiceSchema
+  .extend({ active: z.boolean() })
+  .partial()
+  .refine((data) => Object.values(data).some((value) => value !== undefined), requireSomeField);
+
 export const createProfessionalSchema = z.object({
   name: z.string().trim().min(1, 'O nome do profissional é obrigatório.').max(120),
   active: z.boolean().optional().default(true),
+});
+
+export const updateProfessionalSchema = createProfessionalSchema
+  .extend({ active: z.boolean() })
+  .partial()
+  .refine((data) => Object.values(data).some((value) => value !== undefined), requireSomeField);
+
+export const serviceIdParamsSchema = z.object({
+  serviceId: z.string().uuid('ID do serviço inválido.'),
+});
+
+export const professionalIdParamsSchema = z.object({
+  professionalId: z.string().uuid('ID do profissional inválido.'),
 });
 
 export const assignServiceParamsSchema = z.object({
@@ -48,11 +70,13 @@ export type CatalogDatabase = {
     create: (args: Prisma.ServiceCreateArgs) => Promise<Service>;
     findMany: (args: Prisma.ServiceFindManyArgs) => Promise<Service[]>;
     findFirst: (args: Prisma.ServiceFindFirstArgs) => Promise<Service | null>;
+    update: (args: Prisma.ServiceUpdateArgs) => Promise<Service>;
   };
   professional: {
     create: (args: Prisma.ProfessionalCreateArgs) => Promise<Professional>;
     findMany: (args: Prisma.ProfessionalFindManyArgs) => Promise<ProfessionalWithServices[]>;
     findFirst: (args: Prisma.ProfessionalFindFirstArgs) => Promise<Professional | null>;
+    update: (args: Prisma.ProfessionalUpdateArgs) => Promise<Professional>;
   };
   professionalService: {
     create?: (args: Prisma.ProfessionalServiceCreateArgs) => Promise<ProfessionalService>;
@@ -60,6 +84,7 @@ export type CatalogDatabase = {
     findUnique?: (
       args: Prisma.ProfessionalServiceFindUniqueArgs,
     ) => Promise<ProfessionalService | null>;
+    deleteMany: (args: Prisma.ProfessionalServiceDeleteManyArgs) => Promise<{ count: number }>;
   };
 };
 
@@ -77,6 +102,21 @@ export async function createService(
       organizationId,
     },
   });
+}
+
+export async function updateService(
+  id: string,
+  input: z.infer<typeof updateServiceSchema>,
+  organizationId: string,
+  db: CatalogDatabase = prisma,
+) {
+  const existing = await db.service.findFirst({ where: { id, organizationId } });
+
+  if (!existing) {
+    throw new NotFoundError('Serviço não encontrado na organização.');
+  }
+
+  return await db.service.update({ where: { id }, data: input });
 }
 
 export async function listServices(organizationId: string, db: CatalogDatabase = prisma) {
@@ -98,6 +138,21 @@ export async function createProfessional(
       organizationId,
     },
   });
+}
+
+export async function updateProfessional(
+  id: string,
+  input: z.infer<typeof updateProfessionalSchema>,
+  organizationId: string,
+  db: CatalogDatabase = prisma,
+) {
+  const existing = await db.professional.findFirst({ where: { id, organizationId } });
+
+  if (!existing) {
+    throw new NotFoundError('Profissional não encontrado na organização.');
+  }
+
+  return await db.professional.update({ where: { id }, data: input });
 }
 
 export async function listProfessionals(organizationId: string, db: CatalogDatabase = prisma) {
@@ -161,4 +216,28 @@ export async function assignProfessionalToService(
     service,
     professionalService,
   };
+}
+
+/** Remove apenas o vínculo; reservas já criadas com este serviço continuam na agenda. */
+export async function unassignProfessionalFromService(
+  professionalId: string,
+  serviceId: string,
+  organizationId: string,
+  db: CatalogDatabase = prisma,
+) {
+  const professional = await db.professional.findFirst({
+    where: { id: professionalId, organizationId },
+  });
+
+  if (!professional) {
+    throw new NotFoundError('Profissional não encontrado na organização.');
+  }
+
+  const removed = await db.professionalService.deleteMany({
+    where: { professionalId, serviceId },
+  });
+
+  if (removed.count === 0) {
+    throw new NotFoundError('Este serviço não está vinculado ao profissional.');
+  }
 }

@@ -14,7 +14,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ activeTab, onTabChange, ch
   const getPageTitle = (tab: NavTab) => {
     switch (tab) {
       case 'agenda':
-        return 'Agenda Diária';
+        return 'Agenda';
       case 'customers':
         return 'Gestão de Clientes';
       case 'services':

@@ -3,6 +3,18 @@ import type { ApiErrorResponse } from '../types/api.js';
 export const TOKEN_STORAGE_KEY = 'agendapro_jwt_token';
 let sessionGeneration = 0;
 
+// Nestas rotas, 401 significa credencial recusada, não sessão expirada.
+const PUBLIC_AUTH_ENDPOINT = /^\/auth\/(login|google|register|select-organization)$/;
+let sessionExpiredListener: (() => void) | null = null;
+
+/** Avisa quando a API recusa o token atual. Retorna a função que cancela o aviso. */
+export function onSessionExpired(listener: () => void): () => void {
+  sessionExpiredListener = listener;
+  return () => {
+    if (sessionExpiredListener === listener) sessionExpiredListener = null;
+  };
+}
+
 export class ApiError extends Error {
   status: number;
   issues?: Record<string, string[]>;
@@ -105,6 +117,12 @@ export async function apiFetch<T>(endpoint: string, options: RequestInit = {}): 
       (typeof data === 'string' && data
         ? data
         : `Erro na requisição (Status HTTP ${response.status})`);
+
+    if (response.status === 401 && token && !PUBLIC_AUTH_ENDPOINT.test(normalizedEndpoint)) {
+      clearToken();
+      sessionExpiredListener?.();
+      throw new ApiError('Sua sessão expirou. Entre novamente.', 401);
+    }
 
     throw new ApiError(message, response.status, errorBody.issues);
   }

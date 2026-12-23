@@ -3,7 +3,12 @@ import { Button } from '../../components/common/Button.js';
 import { ClockIcon } from '../../components/common/Icons.js';
 import { Modal } from '../../components/common/Modal.js';
 import type { Appointment, Customer, ProfessionalWithServices, Service } from '../../types/api.js';
-import { formatCurrency, formatDateDisplay, formatTimeRange } from '../../utils/formatters.js';
+import {
+  formatCurrency,
+  formatDateDisplay,
+  formatTimeRange,
+  getAppointmentDateString,
+} from '../../utils/formatters.js';
 
 interface CancelAppointmentModalProps {
   isOpen: boolean;
@@ -28,7 +33,7 @@ export const CancelAppointmentModal: React.FC<CancelAppointmentModalProps> = ({
 }) => {
   if (!isOpen || !appointment) return null;
 
-  const datePart = appointment.startsAt.split('T')[0];
+  const datePart = getAppointmentDateString(appointment.startsAt);
 
   return (
     <Modal

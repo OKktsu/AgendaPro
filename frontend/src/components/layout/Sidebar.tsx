@@ -17,7 +17,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   isOpenOnMobile = false,
   onCloseMobile,
 }) => {
-  const { user, logout } = useAuth();
+  const { user, organization, logout } = useAuth();
 
   const handleNavClick = (tab: NavTab) => {
     onTabChange(tab);
@@ -49,8 +49,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
           {/* Organization Unit Card */}
           <div className="sidebar-unit-card">
             <span className="sidebar-unit-label">Organização</span>
-            <span className="sidebar-unit-name truncate" title={user?.organizationId}>
-              {user?.role === 'OWNER' ? 'Proprietário' : 'Colaborador'}
+            <span className="sidebar-unit-name truncate" title={organization?.name}>
+              {organization?.name ?? (user?.role === 'OWNER' ? 'Proprietário' : 'Colaborador')}
             </span>
           </div>
 

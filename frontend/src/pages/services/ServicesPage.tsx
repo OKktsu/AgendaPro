@@ -3,13 +3,22 @@ import { servicesApi } from '../../api/index.js';
 import { Alert } from '../../components/common/Alert.js';
 import { Button } from '../../components/common/Button.js';
 import { EmptyState } from '../../components/common/EmptyState.js';
-import { ClockIcon, DollarIcon, PlusIcon, ScissorsIcon } from '../../components/common/Icons.js';
+import {
+  ClockIcon,
+  DollarIcon,
+  EditIcon,
+  PlusIcon,
+  ScissorsIcon,
+} from '../../components/common/Icons.js';
 import { Input } from '../../components/common/Input.js';
 import { Modal } from '../../components/common/Modal.js';
+import { useAuth } from '../../context/useAuth.js';
 import type { Service } from '../../types/api.js';
-import { formatCurrency, parseReaisToCents } from '../../utils/formatters.js';
+import { centsToReaisInput, formatCurrency, parseReaisToCents } from '../../utils/formatters.js';
 
 export const ServicesPage: React.FC = () => {
+  const { user } = useAuth();
+  const canEdit = user?.role === 'OWNER';
   const [services, setServices] = useState<Service[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -20,9 +29,11 @@ export const ServicesPage: React.FC = () => {
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
   // Form states
+  const [editingService, setEditingService] = useState<Service | null>(null);
   const [name, setName] = useState('');
   const [durationMinutes, setDurationMinutes] = useState('45');
   const [priceInReais, setPriceInReais] = useState('85,00');
+  const [active, setActive] = useState(true);
 
   const loadServices = async () => {
     setIsLoading(true);
@@ -45,11 +56,23 @@ export const ServicesPage: React.FC = () => {
     setName('');
     setDurationMinutes('45');
     setPriceInReais('85,00');
+    setActive(true);
+    setEditingService(null);
     setErrorMessage(null);
     setIsModalOpen(true);
   };
 
-  const handleCreateService = async (e: React.FormEvent) => {
+  const handleOpenEditModal = (service: Service) => {
+    setName(service.name);
+    setDurationMinutes(String(service.durationMinutes));
+    setPriceInReais(centsToReaisInput(service.priceInCents));
+    setActive(service.active);
+    setEditingService(service);
+    setErrorMessage(null);
+    setIsModalOpen(true);
+  };
+
+  const handleSaveService = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
 
@@ -67,23 +90,33 @@ export const ServicesPage: React.FC = () => {
 
     setIsSubmitting(true);
     try {
-      const created = await servicesApi.create({
-        name: name.trim(),
-        durationMinutes: duration,
-        priceInCents,
-        active: true,
-      });
-
-      setServices((prev) => [...prev, created]);
-      setSuccessMessage(`Serviço "${created.name}" cadastrado com sucesso!`);
+      const data = { name: name.trim(), durationMinutes: duration, priceInCents, active };
+      if (editingService) {
+        const updated = await servicesApi.update(editingService.id, data);
+        setServices((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+        setSuccessMessage(`Serviço "${updated.name}" atualizado com sucesso!`);
+      } else {
+        const created = await servicesApi.create(data);
+        setServices((prev) => [...prev, created]);
+        setSuccessMessage(`Serviço "${created.name}" cadastrado com sucesso!`);
+      }
       setIsModalOpen(false);
     } catch (err: unknown) {
       const error = err as { message?: string };
-      setErrorMessage(error.message || 'Falha ao cadastrar o serviço.');
+      setErrorMessage(error.message || 'Falha ao salvar o serviço.');
     } finally {
       setIsSubmitting(false);
     }
   };
+
+  const errorAlert = errorMessage ? (
+    <Alert
+      type="error"
+      message={errorMessage}
+      onClose={() => setErrorMessage(null)}
+      className="mb-4"
+    />
+  ) : null;
 
   return (
     <div className="page-container">
@@ -95,15 +128,17 @@ export const ServicesPage: React.FC = () => {
             Gerencie o catálogo de procedimentos, durações e valores oferecidos.
           </p>
         </div>
-        <Button
-          type="button"
-          variant="primary"
-          onClick={handleOpenCreateModal}
-          className="flex items-center gap-2"
-        >
-          <PlusIcon size={18} />
-          <span>Novo Serviço</span>
-        </Button>
+        {canEdit && (
+          <Button
+            type="button"
+            variant="primary"
+            onClick={handleOpenCreateModal}
+            className="flex items-center gap-2"
+          >
+            <PlusIcon size={18} />
+            <span>Novo Serviço</span>
+          </Button>
+        )}
       </div>
 
       {/* Alerts */}
@@ -115,14 +150,7 @@ export const ServicesPage: React.FC = () => {
           className="mb-4"
         />
       )}
-      {errorMessage && (
-        <Alert
-          type="error"
-          message={errorMessage}
-          onClose={() => setErrorMessage(null)}
-          className="mb-4"
-        />
-      )}
+      {!isModalOpen && errorAlert}
 
       {/* Content */}
       {isLoading ? (
@@ -136,9 +164,11 @@ export const ServicesPage: React.FC = () => {
           title="Nenhum serviço cadastrado"
           description="Cadastre os serviços oferecidos pela sua empresa para que os clientes possam agendar horários."
           action={
-            <Button variant="primary" onClick={handleOpenCreateModal}>
-              Cadastrar Primeiro Serviço
-            </Button>
+            canEdit && (
+              <Button variant="primary" onClick={handleOpenCreateModal}>
+                Cadastrar Primeiro Serviço
+              </Button>
+            )
           }
         />
       ) : (
@@ -152,9 +182,26 @@ export const ServicesPage: React.FC = () => {
                   </div>
                   <div>
                     <h3 className="item-card-title">{service.name}</h3>
-                    <span className="item-card-badge">{service.active ? 'Ativo' : 'Inativo'}</span>
+                    <span
+                      className={`item-card-badge ${service.active ? '' : 'status-inactive'}`.trim()}
+                    >
+                      {service.active ? 'Ativo' : 'Inativo'}
+                    </span>
                   </div>
                 </div>
+                {canEdit && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => handleOpenEditModal(service)}
+                    className="flex items-center gap-1.5"
+                    title={`Editar ${service.name}`}
+                  >
+                    <EditIcon size={14} />
+                    <span>Editar</span>
+                  </Button>
+                )}
               </div>
 
               <div className="item-card-details">
@@ -180,9 +227,14 @@ export const ServicesPage: React.FC = () => {
         </div>
       )}
 
-      {/* Modal Cadastro de Serviço */}
-      <Modal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} title="Novo Serviço">
-        <form onSubmit={handleCreateService} className="modal-form">
+      {/* Modal Cadastro e Edição de Serviço */}
+      <Modal
+        isOpen={isModalOpen}
+        onClose={() => setIsModalOpen(false)}
+        title={editingService ? 'Editar Serviço' : 'Novo Serviço'}
+      >
+        <form onSubmit={handleSaveService} className="modal-form">
+          {errorAlert}
           <Input
             label="Nome do Serviço"
             type="text"
@@ -195,8 +247,8 @@ export const ServicesPage: React.FC = () => {
           <Input
             label="Duração (em minutos)"
             type="number"
-            min="5"
-            step="5"
+            min="1"
+            step="1"
             required
             value={durationMinutes}
             onChange={(e) => setDurationMinutes(e.target.value)}
@@ -214,6 +266,17 @@ export const ServicesPage: React.FC = () => {
             helperText="Digite o valor em reais (será convertido para centavos no envio)."
           />
 
+          {editingService && (
+            <label className="checkbox-row">
+              <input
+                type="checkbox"
+                checked={active}
+                onChange={(e) => setActive(e.target.checked)}
+              />
+              <span>Disponível para novos agendamentos</span>
+            </label>
+          )}
+
           <div className="modal-actions">
             <Button
               type="button"
@@ -224,7 +287,7 @@ export const ServicesPage: React.FC = () => {
               Cancelar
             </Button>
             <Button type="submit" variant="primary" isLoading={isSubmitting}>
-              Salvar Serviço
+              {editingService ? 'Salvar Alterações' : 'Salvar Serviço'}
             </Button>
           </div>
         </form>

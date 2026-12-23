@@ -8,7 +8,7 @@ import type {
   Service,
   Weekday,
 } from '@prisma/client';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { buildApp } from '../app.js';
 import { signJwt, type AuthenticatedUser } from '../auth/jwt.js';
@@ -295,6 +295,14 @@ function createConcurrencyTestDb(): AppointmentDatabase &
     },
   };
 }
+
+// Os cenários usam datas fixas de setembro de 2026; só o relógio é simulado, não os timers.
+beforeAll(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-09-01T12:00:00-03:00') });
+});
+afterAll(() => {
+  vi.useRealTimers();
+});
 
 describe('Testes de Integração e Concorrência de Reservas (POST /appointments)', () => {
   const apps = new Set<ReturnType<typeof buildApp>>();
