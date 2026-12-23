@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { appointmentsApi, customersApi, professionalsApi, servicesApi } from '../../api/index.js';
 import { Alert } from '../../components/common/Alert.js';
 import { Badge } from '../../components/common/Badge.js';
@@ -25,8 +25,10 @@ import {
   formatTimeRange,
   formatWeekRangeDisplay,
   getAppointmentDateString,
+  getDurationMinutes,
   getTodayDateString,
   getWeekDays,
+  getWeekStart,
   isAppointmentOnDate,
 } from '../../utils/formatters.js';
 import { CancelAppointmentModal } from './CancelAppointmentModal.js';
@@ -55,6 +57,7 @@ export const AgendaPage: React.FC = () => {
   const [selectedAppointmentId, setSelectedAppointmentId] = useState<string | null>(null);
   const [appointmentToCancel, setAppointmentToCancel] = useState<Appointment | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [isLoadingReferences, setIsLoadingReferences] = useState(true);
   const [isCancelling, setIsCancelling] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
 
@@ -62,32 +65,53 @@ export const AgendaPage: React.FC = () => {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
-  const loadData = async () => {
-    setIsLoading(true);
-    setErrorMessage(null);
-    try {
-      const [aptsData, custsData, profsData, svcsData] = await Promise.all([
-        appointmentsApi.list(),
-        customersApi.list(),
-        professionalsApi.list(),
-        servicesApi.list(),
-      ]);
+  const weekStart = getWeekStart(selectedDate);
+  const latestLoad = useRef(0);
 
-      setAppointments(aptsData);
-      setCustomers(custsData);
-      setProfessionals(profsData);
-      setServices(svcsData);
-    } catch (err: unknown) {
-      const error = err as { message?: string };
-      setErrorMessage(error.message || 'Falha ao carregar dados da agenda.');
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
+  // Clientes, equipe e serviços: uma vez por abertura da tela.
   useEffect(() => {
-    loadData();
+    async function loadReferences() {
+      try {
+        const [custsData, profsData, svcsData] = await Promise.all([
+          customersApi.list(),
+          professionalsApi.list(),
+          servicesApi.list(),
+        ]);
+        setCustomers(custsData);
+        setProfessionals(profsData);
+        setServices(svcsData);
+      } catch (err: unknown) {
+        const error = err as { message?: string };
+        setErrorMessage(error.message || 'Falha ao carregar dados da agenda.');
+      } finally {
+        setIsLoadingReferences(false);
+      }
+    }
+    loadReferences();
   }, []);
+
+  // Reservas: somente a semana visível, em vez de todo o histórico da empresa.
+  useEffect(() => {
+    async function loadWeek() {
+      const loadId = ++latestLoad.current;
+      setIsLoading(true);
+      try {
+        const data = await appointmentsApi.list({
+          startDate: weekStart,
+          endDate: addDays(weekStart, 6),
+        });
+        if (loadId === latestLoad.current) setAppointments(data);
+      } catch (err: unknown) {
+        if (loadId !== latestLoad.current) return;
+        const error = err as { message?: string };
+        setAppointments([]);
+        setErrorMessage(error.message || 'Falha ao carregar reservas da semana.');
+      } finally {
+        if (loadId === latestLoad.current) setIsLoading(false);
+      }
+    }
+    loadWeek();
+  }, [weekStart]);
 
   const handleViewModeChange = (mode: 'DAY' | 'WEEK') => {
     setViewMode(mode);
@@ -111,17 +135,26 @@ export const AgendaPage: React.FC = () => {
     return new Map(services.map((s) => [s.id, s]));
   }, [services]);
 
+  // Inativos continuam visíveis em reservas antigas, mas não recebem novas.
+  const bookableProfessionals = useMemo(
+    () => professionals.filter((p) => p.active),
+    [professionals],
+  );
+  const bookableServices = useMemo(() => services.filter((s) => s.active), [services]);
+
   // Lista dos 7 dias da semana selecionada (Segunda a Domingo)
   const weekDays = useMemo(() => getWeekDays(selectedDate), [selectedDate]);
 
   // Filtragem dos agendamentos do dia selecionado
   const appointmentsForSelectedDate = useMemo(() => {
-    return appointments.filter((apt) => {
-      const matchDate = isAppointmentOnDate(apt.startsAt, selectedDate);
-      const matchProf =
-        selectedProfessionalFilter === 'ALL' || apt.professionalId === selectedProfessionalFilter;
-      return matchDate && matchProf;
-    });
+    return appointments
+      .filter((apt) => {
+        const matchDate = isAppointmentOnDate(apt.startsAt, selectedDate);
+        const matchProf =
+          selectedProfessionalFilter === 'ALL' || apt.professionalId === selectedProfessionalFilter;
+        return matchDate && matchProf;
+      })
+      .sort((a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime());
   }, [appointments, selectedDate, selectedProfessionalFilter]);
 
   // Filtragem dos agendamentos da semana selecionada
@@ -160,10 +193,7 @@ export const AgendaPage: React.FC = () => {
     const active = currentList.filter((apt) => apt.status === 'SCHEDULED');
     const cancelled = currentList.filter((apt) => apt.status === 'CANCELLED');
 
-    const totalRevenueCents = active.reduce((acc, apt) => {
-      const svc = serviceMap.get(apt.serviceId);
-      return acc + (svc ? svc.priceInCents : 0);
-    }, 0);
+    const totalRevenueCents = active.reduce((acc, apt) => acc + apt.priceInCents, 0);
 
     return {
       periodLabel: viewMode === 'WEEK' ? 'Agendamentos da Semana' : 'Agendamentos do Dia',
@@ -172,23 +202,15 @@ export const AgendaPage: React.FC = () => {
       cancelledCount: cancelled.length,
       revenueCents: totalRevenueCents,
     };
-  }, [viewMode, appointmentsForSelectedWeek, appointmentsForSelectedDate, serviceMap]);
+  }, [viewMode, appointmentsForSelectedWeek, appointmentsForSelectedDate]);
 
   // Reserva selecionada para o painel de detalhes (Inspector)
   const selectedAppointment = useMemo(() => {
     const currentList =
       viewMode === 'WEEK' ? appointmentsForSelectedWeek : appointmentsForSelectedDate;
-    if (!selectedAppointmentId) {
-      return currentList[0] || null;
-    }
-    return appointments.find((a) => a.id === selectedAppointmentId) || null;
-  }, [
-    selectedAppointmentId,
-    viewMode,
-    appointmentsForSelectedWeek,
-    appointmentsForSelectedDate,
-    appointments,
-  ]);
+    // Fora da lista visível, a seleção anterior mostraria detalhes de outro dia ou profissional.
+    return currentList.find((a) => a.id === selectedAppointmentId) || currentList[0] || null;
+  }, [selectedAppointmentId, viewMode, appointmentsForSelectedWeek, appointmentsForSelectedDate]);
 
   // Navegação diária
   const handlePrevDay = () => setSelectedDate((prev) => addDays(prev, -1));
@@ -223,6 +245,11 @@ export const AgendaPage: React.FC = () => {
 
   const handleAppointmentCreated = (newAppointment: Appointment) => {
     setAppointments((prev) => [...prev, newAppointment]);
+    // Mostra a reserva criada mesmo que a data escolhida no formulário seja outra.
+    setSelectedDate(getAppointmentDateString(newAppointment.startsAt));
+    setSelectedProfessionalFilter((current) =>
+      current === 'ALL' ? current : newAppointment.professionalId,
+    );
     setSelectedAppointmentId(newAppointment.id);
     setSuccessMessage('Novo agendamento realizado com sucesso!');
   };
@@ -284,11 +311,12 @@ export const AgendaPage: React.FC = () => {
                 <ClockIcon size={16} />
                 <span className="tabular-nums">
                   {formatTimeRange(selectedAppointment.startsAt, selectedAppointment.endsAt)} (
-                  {service?.durationMinutes || 0} min)
+                  {getDurationMinutes(selectedAppointment.startsAt, selectedAppointment.endsAt)}{' '}
+                  min)
                 </span>
               </div>
               <span className="inspector-price tabular-nums">
-                {service ? formatCurrency(service.priceInCents) : 'R$ 0,00'}
+                {formatCurrency(selectedAppointment.priceInCents)}
               </span>
             </div>
           </div>
@@ -486,7 +514,7 @@ export const AgendaPage: React.FC = () => {
           <div className="metric-info">
             <span className="metric-label">Profissionais Ativos</span>
             <span className="metric-value tabular-nums">
-              {professionals.length} <span className="metric-unit">membros</span>
+              {bookableProfessionals.length} <span className="metric-unit">membros</span>
             </span>
             <span className="metric-subtext">Disponíveis para atendimento</span>
           </div>
@@ -511,6 +539,7 @@ export const AgendaPage: React.FC = () => {
         {professionals.map((prof) => {
           const isSelected = selectedProfessionalFilter === prof.id;
           const count = getProfFilterCount(prof.id);
+          if (!prof.active && !isSelected && count === 0) return null;
 
           return (
             <button
@@ -528,7 +557,7 @@ export const AgendaPage: React.FC = () => {
       </div>
 
       {/* Main Agenda Grid: Cards Canvas + Inspector Panel */}
-      {isLoading ? (
+      {isLoading || isLoadingReferences ? (
         <div className="loading-state">
           <div className="btn-spinner" style={{ width: 32, height: 32 }} />
           <span>Carregando agenda...</span>
@@ -588,12 +617,12 @@ export const AgendaPage: React.FC = () => {
                         <span className="agenda-card-time flex items-center gap-1.5 tabular-nums">
                           <ClockIcon size={14} />
                           {formatTimeRange(apt.startsAt, apt.endsAt)} (
-                          {service?.durationMinutes || 0}m)
+                          {getDurationMinutes(apt.startsAt, apt.endsAt)}m)
                         </span>
                         <div className="flex items-center gap-3">
                           <span className="agenda-card-prof">{professional?.name}</span>
                           <span className="agenda-card-price tabular-nums">
-                            {service ? formatCurrency(service.priceInCents) : 'R$ 0,00'}
+                            {formatCurrency(apt.priceInCents)}
                           </span>
                         </div>
                       </div>
@@ -731,8 +760,8 @@ export const AgendaPage: React.FC = () => {
         onClose={() => setIsModalOpen(false)}
         defaultDate={selectedDate}
         customers={customers}
-        professionals={professionals}
-        services={services}
+        professionals={bookableProfessionals}
+        services={bookableServices}
         onAppointmentCreated={handleAppointmentCreated}
       />
 

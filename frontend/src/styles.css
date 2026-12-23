@@ -1125,6 +1125,7 @@ select.input-field {
 }
 
 .team-header-actions {
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -1152,6 +1153,45 @@ select.input-field {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
+}
+
+.status-inactive {
+  color: var(--color-ink-muted);
+}
+
+.checkbox-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.625rem;
+  font-size: 0.875rem;
+  color: var(--color-ink-secondary);
+  cursor: pointer;
+}
+
+.checkbox-row input {
+  margin-top: 0.125rem;
+  width: 1rem;
+  height: 1rem;
+  flex-shrink: 0;
+  accent-color: var(--color-primary);
+}
+
+.service-pill-remove {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 0.375rem;
+  padding: 0.125rem;
+  background: transparent;
+  border: none;
+  border-radius: 4px;
+  color: var(--color-ink-muted);
+  cursor: pointer;
+  vertical-align: middle;
+}
+
+.service-pill-remove:hover {
+  color: var(--color-error);
+  background-color: #fee2e2;
 }
 
 .service-pill {
@@ -2249,14 +2289,74 @@ select.input-field {
   }
 
   .date-nav-display {
+    min-width: 0;
     padding: 0 0.25rem;
   }
 
   .date-nav-text {
     font-size: 0.8125rem;
+    white-space: normal;
   }
 
   .metrics-grid {
     grid-template-columns: 1fr;
   }
+}
+
+/* Histórico de alterações */
+.history-filter {
+  width: 220px;
+}
+
+.history-list,
+.history-changes {
+  list-style: none;
+}
+
+.history-list {
+  background: var(--color-surface-card);
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+}
+
+.history-entry {
+  padding: 16px 20px;
+}
+
+.history-entry + .history-entry {
+  border-top: 1px solid var(--color-border);
+}
+
+.history-entry-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.history-entry-title,
+.history-changes {
+  overflow-wrap: anywhere;
+}
+
+.history-entry-title {
+  font-weight: 600;
+}
+
+.history-changes {
+  margin: 8px 0;
+  color: var(--color-ink-secondary);
+  font-size: 0.875rem;
+  line-height: 1.6;
+}
+
+.history-entry-meta {
+  color: var(--color-ink-muted);
+  font-size: 0.8125rem;
+}
+
+.history-more {
+  display: flex;
+  justify-content: center;
+  margin-top: 20px;
 }

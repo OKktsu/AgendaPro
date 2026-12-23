@@ -1,6 +1,8 @@
 import { apiFetch } from './client.js';
 import type {
   Appointment,
+  AuditEntity,
+  AuditLogPage,
   AuthLoginResponse,
   PasswordLoginResponse,
   OrganizationSelection,
@@ -18,6 +20,8 @@ import type {
   ProfessionalWithServices,
   Service,
   UpdateCustomerInput,
+  UpdateProfessionalInput,
+  UpdateServiceInput,
   WorkSchedule,
 } from '../types/api.js';
 
@@ -90,6 +94,14 @@ export const servicesApi = {
     });
     return res.service;
   },
+
+  async update(id: string, data: UpdateServiceInput): Promise<Service> {
+    const res = await apiFetch<{ service: Service }>(`/services/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    });
+    return res.service;
+  },
 };
 
 /* ==========================================================================
@@ -109,9 +121,23 @@ export const professionalsApi = {
     return res.professional;
   },
 
+  async update(id: string, data: UpdateProfessionalInput): Promise<Professional> {
+    const res = await apiFetch<{ professional: Professional }>(`/professionals/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    });
+    return res.professional;
+  },
+
   async assignService(professionalId: string, serviceId: string): Promise<void> {
     await apiFetch(`/professionals/${professionalId}/services/${serviceId}`, {
       method: 'POST',
+    });
+  },
+
+  async unassignService(professionalId: string, serviceId: string): Promise<void> {
+    await apiFetch(`/professionals/${professionalId}/services/${serviceId}`, {
+      method: 'DELETE',
     });
   },
 
@@ -220,5 +246,18 @@ export const appointmentsApi = {
       date: query.date,
     });
     return apiFetch<AvailabilityResult>(`/availability?${params.toString()}`);
+  },
+};
+
+/* ==========================================================================
+   Histórico de alterações (somente proprietário)
+   ========================================================================== */
+export const auditLogsApi = {
+  async list(filters: { entity?: AuditEntity; cursor?: string } = {}): Promise<AuditLogPage> {
+    const params = new URLSearchParams();
+    if (filters.entity) params.set('entity', filters.entity);
+    if (filters.cursor) params.set('cursor', filters.cursor);
+    const query = params.toString() ? `?${params.toString()}` : '';
+    return apiFetch<AuditLogPage>(`/audit-logs${query}`);
   },
 };

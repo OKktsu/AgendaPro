@@ -69,6 +69,8 @@ export interface CreateServiceInput {
   active?: boolean;
 }
 
+export type UpdateServiceInput = Partial<CreateServiceInput>;
+
 export interface ProfessionalServiceRelation {
   professionalId: string;
   serviceId: string;
@@ -93,6 +95,8 @@ export interface CreateProfessionalInput {
   name: string;
   active?: boolean;
 }
+
+export type UpdateProfessionalInput = Partial<CreateProfessionalInput>;
 
 export type Weekday =
   'MONDAY' | 'TUESDAY' | 'WEDNESDAY' | 'THURSDAY' | 'FRIDAY' | 'SATURDAY' | 'SUNDAY';
@@ -146,6 +150,8 @@ export interface Appointment {
   startsAt: string;
   endsAt: string;
   status: AppointmentStatus;
+  /** Preço no momento da reserva; não acompanha edições do serviço. */
+  priceInCents: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -166,6 +172,26 @@ export interface AvailabilityResult {
   serviceDurationMinutes: number;
   slots: string[];
   availableSlots: string[];
+}
+
+export type AuditEntity = 'APPOINTMENT' | 'CUSTOMER' | 'SERVICE' | 'PROFESSIONAL';
+export type AuditValue = string | number | boolean | null;
+
+export interface AuditLogEntry {
+  id: string;
+  actorId: string | null;
+  actorName: string;
+  action: 'CREATED' | 'UPDATED' | 'CANCELLED';
+  entity: AuditEntity;
+  entityId: string;
+  summary: string;
+  changes: Array<{ field: string; from: AuditValue; to: AuditValue }>;
+  createdAt: string;
+}
+
+export interface AuditLogPage {
+  entries: AuditLogEntry[];
+  nextCursor: string | null;
 }
 
 export interface ApiErrorResponse {

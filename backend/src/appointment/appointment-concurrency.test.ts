@@ -8,7 +8,7 @@ import type {
   Service,
   Weekday,
 } from '@prisma/client';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { buildApp } from '../app.js';
 import { signJwt, type AuthenticatedUser } from '../auth/jwt.js';
@@ -16,7 +16,7 @@ import type { AppointmentDatabase } from './appointment.js';
 import type { CustomerDatabase } from './customer.js';
 
 function createConcurrencyTestDb(): AppointmentDatabase &
-  CustomerDatabase & {
+  Omit<CustomerDatabase, '$transaction'> & {
     customers: Customer[];
     professionals: Professional[];
     services: Service[];
@@ -162,6 +162,7 @@ function createConcurrencyTestDb(): AppointmentDatabase &
           startsAt: new Date(data.startsAt as string | Date),
           endsAt: new Date(data.endsAt as string | Date),
           status: data.status ?? 'SCHEDULED',
+          priceInCents: data.priceInCents,
           createdAt: new Date(),
           updatedAt: new Date(),
         };
@@ -283,6 +284,7 @@ function createConcurrencyTestDb(): AppointmentDatabase &
               startsAt: new Date(data.startsAt as string | Date),
               endsAt: new Date(data.endsAt as string | Date),
               status: data.status ?? 'SCHEDULED',
+              priceInCents: data.priceInCents,
               createdAt: new Date(),
               updatedAt: new Date(),
             };
@@ -295,6 +297,14 @@ function createConcurrencyTestDb(): AppointmentDatabase &
     },
   };
 }
+
+// Os cenários usam datas fixas de setembro de 2026; só o relógio é simulado, não os timers.
+beforeAll(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-09-01T12:00:00-03:00') });
+});
+afterAll(() => {
+  vi.useRealTimers();
+});
 
 describe('Testes de Integração e Concorrência de Reservas (POST /appointments)', () => {
   const apps = new Set<ReturnType<typeof buildApp>>();
@@ -332,7 +342,7 @@ describe('Testes de Integração e Concorrência de Reservas (POST /appointments
     const app = buildApp({
       jwtSecret,
       appointmentDatabase: db,
-      customerDatabase: db,
+      customerDatabase: { customer: db.customer },
       availabilityDatabase: db,
     });
     apps.add(app);

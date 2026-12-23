@@ -1,7 +1,10 @@
 import { Queue, Worker, UnrecoverableError, DelayedError } from 'bullmq';
 import { z } from 'zod';
 import { producerConnection, workerConnection, type QueueConfig } from './config.js';
+import type { ReminderSender } from './reminder-email.js';
 import {
+  deliverStoredReminder,
+  dueReminders,
   markQueued,
   pendingReminders,
   processStoredReminder,
@@ -80,6 +83,7 @@ export async function dispatchReminders(
 export async function processReminder(
   job: { name: string; data: unknown },
   databases: ReminderDatabases,
+  send?: ReminderSender,
 ) {
   const parsed = reminderDataSchema.safeParse(job.data);
   if (job.name !== 'reminder' || !parsed.success)
@@ -88,15 +92,47 @@ export async function processReminder(
   // A base é resolvida pelo diretório confiável, nunca por URL/chave recebida no payload.
   const db = await databases.resolve(data.organizationId);
   if (!db) throw new Error('Base do lembrete indisponível.');
-  return processStoredReminder(db, { ...data, id: data.reminderId });
+  const row = { ...data, id: data.reminderId };
+  return send ? deliverStoredReminder(db, row, send) : processStoredReminder(db, row);
 }
 
-export function createReminderWorker(config: QueueConfig, databases: ReminderDatabases) {
+/** Alternativa sem Redis: um processo consulta o banco e envia os lembretes vencidos. */
+export async function deliverDueReminders(
+  databases: ReminderDatabases,
+  send: ReminderSender,
+  log: (message: string) => void = console.log,
+  shouldStop: () => boolean = () => false,
+) {
+  for (const organizationId of await databases.organizations()) {
+    if (shouldStop()) return;
+    try {
+      const db = await databases.resolve(organizationId);
+      if (!db) continue;
+      for (const row of await dueReminders(db, organizationId)) {
+        if (shouldStop()) return;
+        try {
+          log(`Lembrete ${row.id}: ${await deliverStoredReminder(db, row, send)}.`);
+        } catch (error) {
+          if (!(error instanceof ReminderNotDueError)) throw error;
+          log(`Lembrete ${row.id}: nova tentativa em ${Math.ceil(error.delayMs / 1000)}s.`);
+        }
+      }
+    } catch {
+      log('Lembretes: base indisponível; pedidos permanecem no banco.');
+    }
+  }
+}
+
+export function createReminderWorker(
+  config: QueueConfig,
+  databases: ReminderDatabases,
+  send?: ReminderSender,
+) {
   const worker = new Worker(
     REMINDER_QUEUE,
     async (job, token) => {
       try {
-        return await processReminder(job, databases);
+        return await processReminder(job, databases, send);
       } catch (error) {
         if (!(error instanceof ReminderNotDueError)) throw error;
         await job.moveToDelayed(Date.now() + error.delayMs, token);

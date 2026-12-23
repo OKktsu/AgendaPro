@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, appointmentsApi } from '../../api/index.js';
 import { Alert } from '../../components/common/Alert.js';
 import { Button } from '../../components/common/Button.js';
@@ -6,6 +6,7 @@ import { ClockIcon } from '../../components/common/Icons.js';
 import { Input } from '../../components/common/Input.js';
 import { Modal } from '../../components/common/Modal.js';
 import type { Appointment, Customer, ProfessionalWithServices, Service } from '../../types/api.js';
+import { getTodayDateString } from '../../utils/formatters.js';
 
 interface NewAppointmentModalProps {
   isOpen: boolean;
@@ -41,21 +42,28 @@ export const NewAppointmentModal: React.FC<NewAppointmentModalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  // Sincroniza data inicial quando o modal abre
+  const today = getTodayDateString();
+
+  // Reinicia data e horário somente ao abrir: trocar cliente ou profissional não pode desfazê-los.
   useEffect(() => {
     if (isOpen) {
-      setDate(defaultDate);
+      const currentDay = getTodayDateString();
+      setDate(defaultDate < currentDay ? currentDay : defaultDate);
       setSelectedSlot('');
       setErrorMessage(null);
       setAvailabilityError(null);
-      if (customers.length > 0 && !customerId) {
-        setCustomerId(customers[0].id);
-      }
-      if (professionals.length > 0 && !professionalId) {
-        setProfessionalId(professionals[0].id);
-      }
     }
-  }, [isOpen, defaultDate, customers, professionals, customerId, professionalId]);
+  }, [isOpen, defaultDate]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    if (customers.length > 0 && !customerId) {
+      setCustomerId(customers[0].id);
+    }
+    if (professionals.length > 0 && !professionals.some((p) => p.id === professionalId)) {
+      setProfessionalId(professionals[0].id);
+    }
+  }, [isOpen, customers, professionals, customerId, professionalId]);
 
   // Filtra serviços oferecidos pelo profissional selecionado
   const availableServices = useMemo<Service[]>(() => {
@@ -79,8 +87,10 @@ export const NewAppointmentModal: React.FC<NewAppointmentModalProps> = ({
   }, [availableServices, serviceId]);
 
   // Carrega disponibilidade sempre que profissional, serviço e data estiverem definidos
+  const latestRequest = useRef(0);
   const fetchAvailability = useCallback(
     async (profId: string, svcId: string, targetDate: string) => {
+      const requestId = ++latestRequest.current;
       if (!profId || !svcId || !targetDate) {
         setAvailableSlots([]);
         return;
@@ -94,27 +104,31 @@ export const NewAppointmentModal: React.FC<NewAppointmentModalProps> = ({
           serviceId: svcId,
           date: targetDate,
         });
+        // Uma resposta atrasada não pode substituir a do profissional/data atuais.
+        if (requestId !== latestRequest.current) return;
 
         setAvailableSlots(result.availableSlots || []);
         setSelectedSlot((current) =>
           current && !result.availableSlots.includes(current) ? '' : current,
         );
       } catch (err: unknown) {
+        if (requestId !== latestRequest.current) return;
         const error = err as { message?: string };
         setAvailableSlots([]);
         setAvailabilityError(error.message || 'Não foi possível carregar os horários disponíveis.');
       } finally {
-        setIsLoadingAvailability(false);
+        if (requestId === latestRequest.current) setIsLoadingAvailability(false);
       }
     },
     [],
   );
 
   useEffect(() => {
-    if (isOpen && professionalId && serviceId && date) {
+    // Ao trocar de profissional, aguarda o serviço ser ajustado para um que ele execute.
+    if (isOpen && date && availableServices.some((s) => s.id === serviceId)) {
       fetchAvailability(professionalId, serviceId, date);
     }
-  }, [isOpen, professionalId, serviceId, date, fetchAvailability]);
+  }, [isOpen, professionalId, serviceId, date, availableServices, fetchAvailability]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -180,6 +194,7 @@ export const NewAppointmentModal: React.FC<NewAppointmentModalProps> = ({
             label="Data do Atendimento"
             type="date"
             required
+            min={today}
             value={date}
             onChange={(e) => setDate(e.target.value)}
           />
@@ -323,7 +338,14 @@ export const NewAppointmentModal: React.FC<NewAppointmentModalProps> = ({
           <Button
             type="submit"
             variant="primary"
-            disabled={!customerId || !professionalId || !serviceId || !selectedSlot || isSubmitting}
+            disabled={
+              !customerId ||
+              !professionalId ||
+              !serviceId ||
+              !selectedSlot ||
+              isLoadingAvailability ||
+              isSubmitting
+            }
             isLoading={isSubmitting}
           >
             Confirmar Reserva

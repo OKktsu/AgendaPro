@@ -1,32 +1,44 @@
 import 'dotenv/config';
-import { z } from 'zod';
 import { buildApp } from './app.js';
 import { createAccountsRuntime } from './accounts/runtime.js';
+import { findSharedOrganization } from './auth/shared-organization.js';
+import { prisma } from './database/prisma.js';
+import { startDispatcherPolling } from './queue/dispatcher-polling.js';
+import { createReminderDatabases } from './queue/reminder-databases.js';
+import { createReminderSender } from './queue/reminder-email.js';
+import { deliverDueReminders } from './queue/reminders.js';
+import { readServerConfig } from './server-config.js';
 
-const environment = z
-  .object({
-    PORT: z.coerce.number().int().positive().default(3000),
-    HOST: z.string().default('0.0.0.0'),
-    DATABASE_MODE: z.enum(['shared', 'dedicated']).default('shared'),
-    ACCOUNTS_DATABASE_URL: z.string().optional(),
-    TENANT_DATABASE_URLS: z.string().optional(),
-  })
-  .parse(process.env);
-
-if (
-  environment.DATABASE_MODE === 'dedicated' &&
-  (!environment.ACCOUNTS_DATABASE_URL ||
-    !environment.TENANT_DATABASE_URLS ||
-    !process.env.JWT_SECRET)
-) {
-  throw new Error('Modo dedicado exige Accounts, mapa de bases e JWT_SECRET explícitos.');
-}
+const REMINDER_INTERVAL_MS = 60_000;
+const config = readServerConfig();
+const sendReminder = config.remindersInApi ? createReminderSender() : undefined;
 const runtime =
-  environment.DATABASE_MODE === 'dedicated'
-    ? createAccountsRuntime(environment.ACCOUNTS_DATABASE_URL!, environment.TENANT_DATABASE_URLS!)
+  config.databaseMode === 'dedicated'
+    ? createAccountsRuntime(config.accountsDatabaseUrl!, config.tenantDatabaseUrls!)
     : undefined;
-const app = buildApp(runtime?.dependencies);
+const app = buildApp({
+  getCurrentOrganization: findSharedOrganization,
+  ...runtime?.dependencies,
+  jwtSecret: config.jwtSecret,
+  corsOrigin: config.corsOrigin,
+  trustProxy: config.trustProxy,
+});
 if (runtime) app.addHook('onClose', () => runtime.close());
+if (sendReminder) {
+  const databases = createReminderDatabases(process.env, prisma);
+  const log = (message: string) => app.log.info(message);
+  const polling = startDispatcherPolling(
+    (shouldStop) => deliverDueReminders(databases, sendReminder, log, shouldStop),
+    REMINDER_INTERVAL_MS,
+    () => app.log.error('Lembretes: consulta ao banco falhou; nova tentativa no próximo ciclo.'),
+  );
+  app.addHook('onClose', async () => {
+    await polling.close();
+    await databases.close();
+  });
+} else if (config.remindersInApi) {
+  app.log.warn('Lembretes desligados: configure BREVO_API_KEY e EMAIL_FROM.');
+}
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(signal, async () => {
     await app.close();
@@ -34,7 +46,7 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
 }
 
 try {
-  await app.listen({ port: environment.PORT, host: environment.HOST });
+  await app.listen({ port: config.port, host: config.host });
 } catch (error) {
   app.log.error(error);
   process.exit(1);

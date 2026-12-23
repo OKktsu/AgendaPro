@@ -1,5 +1,6 @@
 import cors from '@fastify/cors';
-import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
+import rateLimit from '@fastify/rate-limit';
+import Fastify, { type FastifyError, type FastifyReply, type FastifyRequest } from 'fastify';
 import { TenantSelectionRequiredError, type createAccountsAuth } from './accounts/auth.js';
 import { selectOrganizationSchema } from './accounts/selection.js';
 import { sharedTenantDatabaseResolver, type TenantDatabaseResolver } from './tenant/database.js';
@@ -26,6 +27,11 @@ import {
   getTenantContext,
 } from './auth/middleware.js';
 import {
+  listAuditLogs,
+  listAuditLogsQuerySchema,
+  type AuditLogDatabase,
+} from './audit/audit-log.js';
+import {
   assignProfessionalToService,
   assignServiceParamsSchema,
   createProfessional,
@@ -35,6 +41,13 @@ import {
   listProfessionals,
   listServices,
   NotFoundError,
+  unassignProfessionalFromService,
+  updateProfessional,
+  updateProfessionalSchema,
+  updateService,
+  updateServiceSchema,
+  professionalIdParamsSchema,
+  serviceIdParamsSchema,
   type CatalogDatabase,
 } from './catalog/catalog.js';
 import {
@@ -51,6 +64,7 @@ import {
 import {
   availabilityQuerySchema,
   getAvailability,
+  InactiveResourceError,
   NotFoundError as AvailabilityNotFoundError,
   ServiceNotProvidedByProfessionalError,
   type AvailabilityDatabase,
@@ -82,6 +96,11 @@ import {
 } from './appointment/appointment.js';
 
 type AppDependencies = {
+  corsOrigin?: boolean | string[];
+  /** Quantidade de proxies confiáveis à frente da API; define o IP usado no limite de tentativas. */
+  trustProxy?: number;
+  /** Tentativas por minuto e por IP nas rotas públicas de autenticação. */
+  authRateLimit?: number;
   selectOrganization?: ReturnType<typeof createAccountsAuth>['selectOrganization'];
   listOrganizations?: ReturnType<typeof createAccountsAuth>['listOrganizations'];
   getCurrentOrganization?: (context: TenantContext) => Promise<{ id: string; name: string }>;
@@ -119,13 +138,21 @@ type AppDependencies = {
   createAppointment?: typeof createAppointment;
   cancelAppointment?: typeof cancelAppointment;
   listAppointments?: typeof listAppointments;
+  auditLogDatabase?: AuditLogDatabase;
 };
 
 export function buildApp(dependencies: AppDependencies = {}) {
-  const app = Fastify({ logger: true });
+  const trustedProxies = dependencies.trustProxy ?? 0;
+  const app = Fastify({
+    logger: true,
+    trustProxy: (_address, hop) => hop < trustedProxies,
+  });
   const tenantDatabases = dependencies.tenantDatabaseResolver ?? sharedTenantDatabaseResolver;
   const resolveDatabase = (request: FastifyRequest) =>
     tenantDatabases.resolve(getTenantContext(request));
+  // Autor registrado no histórico: vem da sessão validada, nunca do corpo da requisição.
+  const getActor = (request: FastifyRequest) =>
+    request.user && { id: request.user.id, name: request.user.name };
   const registerOwner = dependencies.registerOrganizationOwner ?? registerOrganizationOwner;
   const login = dependencies.loginUser ?? loginUser;
   const loginWithGoogle = dependencies.loginWithGoogle ?? loginWithGoogleIdentity;
@@ -164,16 +191,42 @@ export function buildApp(dependencies: AppDependencies = {}) {
   const svcListAppointments = dependencies.listAppointments ?? listAppointments;
 
   app.register(cors, {
-    origin: true,
+    origin: dependencies.corsOrigin ?? true,
     methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   });
+
+  app.setErrorHandler((error: FastifyError, request, reply) => {
+    const status = error.statusCode ?? 500;
+    // Erros próprios da aplicação declaram o status; os demais podem conter SQL, caminhos ou dados.
+    if (status < 500 || status === 503) return reply.code(status).send(error);
+    request.log.error(error);
+    return reply.code(500).send({ message: 'Erro interno. Tente novamente em instantes.' });
+  });
+
+  app.register(rateLimit, { global: false });
+  let checkAuthLimit: ReturnType<typeof app.rateLimit>;
+  app.after(() => {
+    checkAuthLimit = app.rateLimit({
+      max: dependencies.authRateLimit ?? 10,
+      timeWindow: '1 minute',
+      errorResponseBuilder: () =>
+        Object.assign(new Error('Muitas tentativas. Aguarde um minuto e tente novamente.'), {
+          statusCode: 429,
+        }),
+    });
+  });
+  // O plugin só fica disponível no carregamento; as rotas abaixo são declaradas antes disso.
+  const limitAuthAttempts = {
+    onRequest: (request: FastifyRequest, reply: FastifyReply) =>
+      checkAuthLimit.call(app, request, reply),
+  };
 
   app.get('/health', async () => ({
     status: 'ok',
     timestamp: new Date().toISOString(),
   }));
 
-  app.post('/auth/login', async (request, reply) => {
+  app.post('/auth/login', limitAuthAttempts, async (request, reply) => {
     const parsedBody = loginBodySchema.safeParse(request.body);
 
     if (!parsedBody.success) {
@@ -198,7 +251,7 @@ export function buildApp(dependencies: AppDependencies = {}) {
     }
   });
 
-  app.post('/auth/google', async (request, reply) => {
+  app.post('/auth/google', limitAuthAttempts, async (request, reply) => {
     const parsedBody = googleLoginBodySchema.safeParse(request.body);
 
     if (!parsedBody.success) {
@@ -248,7 +301,7 @@ export function buildApp(dependencies: AppDependencies = {}) {
     }
   });
 
-  app.post('/auth/select-organization', async (request, reply) => {
+  app.post('/auth/select-organization', limitAuthAttempts, async (request, reply) => {
     const parsed = selectOrganizationSchema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ message: 'Seleção de empresa inválida.' });
     if (!dependencies.selectOrganization)
@@ -311,7 +364,7 @@ export function buildApp(dependencies: AppDependencies = {}) {
     });
   });
 
-  app.post('/auth/register', async (request, reply) => {
+  app.post('/auth/register', limitAuthAttempts, async (request, reply) => {
     const parsedBody = registerBodySchema.safeParse(request.body);
 
     if (!parsedBody.success) {
@@ -370,9 +423,48 @@ export function buildApp(dependencies: AppDependencies = {}) {
       parsedBody.data,
       tenantContext.organizationId,
       catalogDb ?? (await resolveDatabase(request)),
+      getActor(request),
     );
 
     return reply.code(201).send({ service, ...service });
+  });
+
+  app.patch('/services/:serviceId', { preHandler: requireOwner }, async (request, reply) => {
+    const parsedParams = serviceIdParamsSchema.safeParse(request.params);
+
+    if (!parsedParams.success) {
+      return reply.code(400).send({
+        message: 'Parâmetros de rota inválidos.',
+        issues: parsedParams.error.flatten().fieldErrors,
+      });
+    }
+
+    const parsedBody = updateServiceSchema.safeParse(request.body);
+
+    if (!parsedBody.success) {
+      return reply.code(400).send({
+        message: 'Dados de serviço inválidos.',
+        issues: parsedBody.error.flatten().fieldErrors,
+      });
+    }
+
+    try {
+      const service = await updateService(
+        parsedParams.data.serviceId,
+        parsedBody.data,
+        getTenantContext(request).organizationId,
+        catalogDb ?? (await resolveDatabase(request)),
+        getActor(request),
+      );
+
+      return reply.code(200).send({ service });
+    } catch (error) {
+      if (error instanceof NotFoundError) {
+        return reply.code(404).send({ message: error.message });
+      }
+
+      throw error;
+    }
   });
 
   app.get('/services', { preHandler: requireAuth }, async (request, reply) => {
@@ -400,10 +492,53 @@ export function buildApp(dependencies: AppDependencies = {}) {
       parsedBody.data,
       tenantContext.organizationId,
       catalogDb ?? (await resolveDatabase(request)),
+      getActor(request),
     );
 
     return reply.code(201).send({ professional, ...professional });
   });
+
+  app.patch(
+    '/professionals/:professionalId',
+    { preHandler: requireOwner },
+    async (request, reply) => {
+      const parsedParams = professionalIdParamsSchema.safeParse(request.params);
+
+      if (!parsedParams.success) {
+        return reply.code(400).send({
+          message: 'Parâmetros de rota inválidos.',
+          issues: parsedParams.error.flatten().fieldErrors,
+        });
+      }
+
+      const parsedBody = updateProfessionalSchema.safeParse(request.body);
+
+      if (!parsedBody.success) {
+        return reply.code(400).send({
+          message: 'Dados de profissional inválidos.',
+          issues: parsedBody.error.flatten().fieldErrors,
+        });
+      }
+
+      try {
+        const professional = await updateProfessional(
+          parsedParams.data.professionalId,
+          parsedBody.data,
+          getTenantContext(request).organizationId,
+          catalogDb ?? (await resolveDatabase(request)),
+          getActor(request),
+        );
+
+        return reply.code(200).send({ professional });
+      } catch (error) {
+        if (error instanceof NotFoundError) {
+          return reply.code(404).send({ message: error.message });
+        }
+
+        throw error;
+      }
+    },
+  );
 
   app.get('/professionals', { preHandler: requireAuth }, async (request, reply) => {
     const tenantContext = getTenantContext(request);
@@ -436,6 +571,7 @@ export function buildApp(dependencies: AppDependencies = {}) {
           parsedParams.data.serviceId,
           tenantContext.organizationId,
           catalogDb ?? (await resolveDatabase(request)),
+          getActor(request),
         );
 
         return reply.code(201).send({
@@ -444,6 +580,39 @@ export function buildApp(dependencies: AppDependencies = {}) {
           serviceId: result.professionalService.serviceId,
           professionalService: result.professionalService,
         });
+      } catch (error) {
+        if (error instanceof NotFoundError) {
+          return reply.code(404).send({ message: error.message });
+        }
+
+        throw error;
+      }
+    },
+  );
+
+  app.delete(
+    '/professionals/:professionalId/services/:serviceId',
+    { preHandler: requireOwner },
+    async (request, reply) => {
+      const parsedParams = assignServiceParamsSchema.safeParse(request.params);
+
+      if (!parsedParams.success) {
+        return reply.code(400).send({
+          message: 'Parâmetros de rota inválidos.',
+          issues: parsedParams.error.flatten().fieldErrors,
+        });
+      }
+
+      try {
+        await unassignProfessionalFromService(
+          parsedParams.data.professionalId,
+          parsedParams.data.serviceId,
+          getTenantContext(request).organizationId,
+          catalogDb ?? (await resolveDatabase(request)),
+          getActor(request),
+        );
+
+        return reply.code(200).send({ message: 'Serviço desvinculado do profissional.' });
       } catch (error) {
         if (error instanceof NotFoundError) {
           return reply.code(404).send({ message: error.message });
@@ -484,6 +653,7 @@ export function buildApp(dependencies: AppDependencies = {}) {
           parsedParams.data.professionalId,
           tenantContext.organizationId,
           workScheduleDb ?? (await resolveDatabase(request)),
+          getActor(request),
         );
 
         return reply.code(201).send({ schedule, ...schedule });
@@ -551,6 +721,7 @@ export function buildApp(dependencies: AppDependencies = {}) {
         parsedParams.data.id,
         tenantContext.organizationId,
         workScheduleDb ?? (await resolveDatabase(request)),
+        getActor(request),
       );
 
       return reply.code(200).send({
@@ -594,7 +765,10 @@ export function buildApp(dependencies: AppDependencies = {}) {
         return reply.code(404).send({ message: (error as Error).message });
       }
 
-      if (error instanceof ServiceNotProvidedByProfessionalError) {
+      if (
+        error instanceof ServiceNotProvidedByProfessionalError ||
+        error instanceof InactiveResourceError
+      ) {
         return reply.code(400).send({ message: error.message });
       }
 
@@ -617,6 +791,7 @@ export function buildApp(dependencies: AppDependencies = {}) {
       parsedBody.data,
       tenantContext.organizationId,
       customerDb ?? (await resolveDatabase(request)),
+      getActor(request),
     );
 
     return reply.code(201).send({ customer, ...customer });
@@ -670,6 +845,7 @@ export function buildApp(dependencies: AppDependencies = {}) {
         parsedBody.data,
         tenantContext.organizationId,
         customerDb ?? (await resolveDatabase(request)),
+        getActor(request),
       );
 
       return reply.code(200).send({
@@ -703,6 +879,7 @@ export function buildApp(dependencies: AppDependencies = {}) {
         parsedBody.data,
         tenantContext.organizationId,
         appointmentDb ?? (await resolveDatabase(request)),
+        getActor(request),
       );
 
       return reply.code(201).send({ appointment, ...appointment });
@@ -717,6 +894,7 @@ export function buildApp(dependencies: AppDependencies = {}) {
 
       if (
         error instanceof ServiceNotProvidedByProfessionalError ||
+        error instanceof InactiveResourceError ||
         error instanceof AppointmentOutsideWorkScheduleError
       ) {
         return reply.code(400).send({ message: error.message });
@@ -767,6 +945,7 @@ export function buildApp(dependencies: AppDependencies = {}) {
         parsedParams.data.id,
         tenantContext.organizationId,
         appointmentDb ?? (await resolveDatabase(request)),
+        getActor(request),
       );
 
       return reply.code(200).send({
@@ -786,6 +965,27 @@ export function buildApp(dependencies: AppDependencies = {}) {
   app.patch('/appointments/:id/cancel', { preHandler: requireAuth }, handleCancelAppointment);
   app.post('/appointments/:id/cancel', { preHandler: requireAuth }, handleCancelAppointment);
   app.delete('/appointments/:id', { preHandler: requireAuth }, handleCancelAppointment);
+
+  app.get('/audit-logs', { preHandler: requireOwner }, async (request, reply) => {
+    const parsedQuery = listAuditLogsQuerySchema.safeParse(request.query);
+
+    if (!parsedQuery.success) {
+      return reply.code(400).send({
+        message: 'Parâmetros de consulta inválidos.',
+        issues: parsedQuery.error.flatten().fieldErrors,
+      });
+    }
+
+    return reply
+      .code(200)
+      .send(
+        await listAuditLogs(
+          getTenantContext(request).organizationId,
+          parsedQuery.data,
+          dependencies.auditLogDatabase ?? (await resolveDatabase(request)),
+        ),
+      );
+  });
 
   return app;
 }

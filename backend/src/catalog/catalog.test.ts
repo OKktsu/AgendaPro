@@ -158,13 +158,16 @@ describe('Serviços de domínio do catálogo e equipe', () => {
         })),
         findMany: vi.fn(),
         findFirst: vi.fn(),
+        update: vi.fn(),
       },
       professional: {
         create: vi.fn(),
         findMany: vi.fn(),
         findFirst: vi.fn(),
+        update: vi.fn(),
       },
       professionalService: {
+        deleteMany: vi.fn(),
         upsert: vi.fn(),
       },
     };
@@ -194,13 +197,16 @@ describe('Serviços de domínio do catálogo e equipe', () => {
         create: vi.fn(),
         findMany: vi.fn().mockResolvedValue([{ id: 's1', name: 'Corte', organizationId: orgA }]),
         findFirst: vi.fn(),
+        update: vi.fn(),
       },
       professional: {
         create: vi.fn(),
         findMany: vi.fn(),
         findFirst: vi.fn(),
+        update: vi.fn(),
       },
       professionalService: {
+        deleteMany: vi.fn(),
         upsert: vi.fn(),
       },
     };
@@ -220,6 +226,7 @@ describe('Serviços de domínio do catálogo e equipe', () => {
         create: vi.fn(),
         findMany: vi.fn(),
         findFirst: vi.fn(),
+        update: vi.fn(),
       },
       professional: {
         create: vi.fn().mockImplementation(async ({ data }) => ({
@@ -230,8 +237,10 @@ describe('Serviços de domínio do catálogo e equipe', () => {
         })),
         findMany: vi.fn(),
         findFirst: vi.fn(),
+        update: vi.fn(),
       },
       professionalService: {
+        deleteMany: vi.fn(),
         upsert: vi.fn(),
       },
     };
@@ -258,6 +267,7 @@ describe('Serviços de domínio do catálogo e equipe', () => {
         create: vi.fn(),
         findMany: vi.fn(),
         findFirst: vi.fn(),
+        update: vi.fn(),
       },
       professional: {
         create: vi.fn(),
@@ -273,8 +283,10 @@ describe('Serviços de domínio do catálogo e equipe', () => {
           },
         ]),
         findFirst: vi.fn(),
+        update: vi.fn(),
       },
       professionalService: {
+        deleteMany: vi.fn(),
         upsert: vi.fn(),
       },
     };
@@ -300,6 +312,7 @@ describe('Serviços de domínio do catálogo e equipe', () => {
 
     const mockDb: CatalogDatabase = {
       service: {
+        update: vi.fn(),
         create: vi.fn(),
         findMany: vi.fn(),
         findFirst: vi.fn().mockResolvedValue({
@@ -309,6 +322,7 @@ describe('Serviços de domínio do catálogo e equipe', () => {
         }),
       },
       professional: {
+        update: vi.fn(),
         create: vi.fn(),
         findMany: vi.fn(),
         findFirst: vi.fn().mockResolvedValue({
@@ -318,6 +332,7 @@ describe('Serviços de domínio do catálogo e equipe', () => {
         }),
       },
       professionalService: {
+        deleteMany: vi.fn(),
         upsert: vi.fn().mockResolvedValue({
           professionalId: profId,
           serviceId: servId,
@@ -340,6 +355,7 @@ describe('Serviços de domínio do catálogo e equipe', () => {
 
     const mockDb: CatalogDatabase = {
       service: {
+        update: vi.fn(),
         create: vi.fn(),
         findMany: vi.fn(),
         // O serviço pertence à orgB, portanto a busca restrita à orgA retorna null
@@ -351,6 +367,7 @@ describe('Serviços de domínio do catálogo e equipe', () => {
         }),
       },
       professional: {
+        update: vi.fn(),
         create: vi.fn(),
         findMany: vi.fn(),
         findFirst: vi.fn().mockResolvedValue({
@@ -359,6 +376,7 @@ describe('Serviços de domínio do catálogo e equipe', () => {
         }),
       },
       professionalService: {
+        deleteMany: vi.fn(),
         upsert: vi.fn(),
       },
     };
@@ -376,6 +394,7 @@ describe('Serviços de domínio do catálogo e equipe', () => {
 
     const mockDb: CatalogDatabase = {
       service: {
+        update: vi.fn(),
         create: vi.fn(),
         findMany: vi.fn(),
         findFirst: vi.fn().mockResolvedValue({
@@ -388,8 +407,10 @@ describe('Serviços de domínio do catálogo e equipe', () => {
         findMany: vi.fn(),
         // O profissional pertence à orgB, busca na orgA retorna null
         findFirst: vi.fn().mockResolvedValue(null),
+        update: vi.fn(),
       },
       professionalService: {
+        deleteMany: vi.fn(),
         upsert: vi.fn(),
       },
     };

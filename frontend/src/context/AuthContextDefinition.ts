@@ -17,6 +17,8 @@ export interface AuthContextType {
   selection: OrganizationSelection | null;
   canSwitchOrganization: boolean;
   sessionVersion: number;
+  /** Motivo de o usuário ter voltado ao login sem pedir (sessão expirada, API fora do ar). */
+  sessionNotice: string | null;
   selectOrganization: (id: string) => Promise<void>;
   beginOrganizationSwitch: () => Promise<void>;
   cancelSelection: () => void;

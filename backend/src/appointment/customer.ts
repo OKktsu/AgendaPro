@@ -1,7 +1,17 @@
 import type { Customer, Prisma } from '@prisma/client';
 import { z } from 'zod';
 
+import {
+  changedFields,
+  createdFields,
+  inTransaction,
+  recordChange,
+  type Actor,
+  type AuditWriter,
+} from '../audit/audit-log.js';
 import { prisma } from '../database/prisma.js';
+
+const CUSTOMER_FIELDS = ['name', 'phone', 'email'] as const;
 
 export const customerParamsSchema = z.object({
   id: z.string().uuid('ID do cliente inválido.'),
@@ -82,7 +92,8 @@ export class CustomerNotFoundError extends Error {
   }
 }
 
-export type CustomerDatabase = {
+export type CustomerDatabase = AuditWriter & {
+  $transaction?: <T>(fn: (tx: CustomerDatabase) => Promise<T>) => Promise<T>;
   customer: {
     create: (args: Prisma.CustomerCreateArgs) => Promise<Customer>;
     findFirst: (args: Prisma.CustomerFindFirstArgs) => Promise<Customer | null>;
@@ -99,14 +110,27 @@ export async function createCustomer(
   input: z.infer<typeof createCustomerSchema>,
   organizationId: string,
   db: CustomerDatabase = prisma,
+  actor?: Actor,
 ): Promise<Customer> {
-  return await db.customer.create({
-    data: {
+  return await inTransaction(db, async (tx) => {
+    const customer = await tx.customer.create({
+      data: {
+        organizationId,
+        name: input.name,
+        phone: input.phone,
+        email: input.email ?? null,
+      },
+    });
+    await recordChange(tx, {
       organizationId,
-      name: input.name,
-      phone: input.phone,
-      email: input.email ?? null,
-    },
+      actor,
+      action: 'CREATED',
+      entity: 'CUSTOMER',
+      entityId: customer.id,
+      summary: customer.name,
+      changes: createdFields(customer, [...CUSTOMER_FIELDS]),
+    });
+    return customer;
   });
 }
 
@@ -115,23 +139,39 @@ export async function updateCustomer(
   input: z.infer<typeof updateCustomerSchema>,
   organizationId: string,
   db: CustomerDatabase = prisma,
+  actor?: Actor,
 ): Promise<Customer> {
-  const existing = await db.customer.findFirst({
-    where: { id, organizationId },
-  });
-
-  if (!existing) {
-    throw new CustomerNotFoundError();
-  }
-
   const dataToUpdate: Prisma.CustomerUpdateInput = {};
   if (input.name !== undefined) dataToUpdate.name = input.name;
   if (input.phone !== undefined) dataToUpdate.phone = input.phone;
   if (input.email !== undefined) dataToUpdate.email = input.email;
 
-  return await db.customer.update({
-    where: { id },
-    data: dataToUpdate,
+  return await inTransaction(db, async (tx) => {
+    const existing = await tx.customer.findFirst({
+      where: { id, organizationId },
+    });
+
+    if (!existing) {
+      throw new CustomerNotFoundError();
+    }
+
+    const updated = await tx.customer.update({
+      where: { id },
+      data: dataToUpdate,
+    });
+    const changes = changedFields(existing, updated, [...CUSTOMER_FIELDS]);
+    if (changes.length) {
+      await recordChange(tx, {
+        organizationId,
+        actor,
+        action: 'UPDATED',
+        entity: 'CUSTOMER',
+        entityId: id,
+        summary: updated.name,
+        changes,
+      });
+    }
+    return updated;
   });
 }
 

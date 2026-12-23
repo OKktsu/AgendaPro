@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { apiFetch, setToken, clearToken, getToken } from './client.js';
+import { apiFetch, setToken, clearToken, getToken, onSessionExpired } from './client.js';
 import { authApi } from './index.js';
 
 const storage = new Map<string, string>();
@@ -96,5 +96,49 @@ describe('seleção e isolamento das respostas por sessão', () => {
     setToken('company-b');
     resolve({ customers: ['old'] });
     await expect(request).rejects.toMatchObject({ status: 409 });
+  });
+});
+
+describe('sessão recusada pela API', () => {
+  const unauthorized = () =>
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ message: 'Token inválido.' }), {
+          status: 401,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      ),
+    );
+
+  it('descarta o token expirado e avisa a interface', async () => {
+    setToken('expirado');
+    unauthorized();
+    const listener = vi.fn();
+    const stop = onSessionExpired(listener);
+
+    await expect(apiFetch('/customers')).rejects.toMatchObject({
+      status: 401,
+      message: 'Sua sessão expirou. Entre novamente.',
+    });
+    stop();
+
+    expect(getToken()).toBeNull();
+    expect(listener).toHaveBeenCalledOnce();
+  });
+
+  it('senha errada no login não é tratada como sessão expirada', async () => {
+    setToken('preservado');
+    unauthorized();
+    const listener = vi.fn();
+    const stop = onSessionExpired(listener);
+
+    await expect(authApi.login({ email: 'a@b.test', password: 'incorreta' })).rejects.toMatchObject(
+      { message: 'Token inválido.' },
+    );
+    stop();
+
+    expect(getToken()).toBe('preservado');
+    expect(listener).not.toHaveBeenCalled();
   });
 });

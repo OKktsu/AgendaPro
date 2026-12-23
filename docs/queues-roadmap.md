@@ -1,7 +1,7 @@
 # Plano das próximas etapas de filas
 
 Estado atual: fundação Redis/BullMQ e integração das reservas com outbox concluídas.
-Dispatcher e consumidor são processos independentes; envio continua simulado.
+Dispatcher e consumidor são processos independentes; envio por e-mail disponível.
 
 ## 3 — Separar os processos de background — implementada
 
@@ -39,7 +39,10 @@ Não implementar nesta etapa: provedor externo, mudanças de infraestrutura de
 produção, Kubernetes, Kafka ou divisão de repositórios. Containers próprios para
 os processos podem ser uma etapa posterior de estudo.
 
-## 4 — Entrega externa e controle de falhas
+## 4 — Entrega externa e controle de falhas — implementada
+
+Canal: e-mail, pela Brevo. Falta a demonstração real, que depende da conta do usuário.
+Ver [entrega por e-mail](appointment-reminders.md). Escopo planejado originalmente:
 
 Escolher com o usuário canal e provedor antes de configurar credenciais ou enviar
 mensagens reais. Manter um modo local/teste sem envio externo por padrão.

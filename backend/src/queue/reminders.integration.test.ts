@@ -13,9 +13,11 @@ import {
 import { LAB_CONFIG, createTenantClient } from '../tenant/multibase-helper.js';
 import { readQueueConfig, workerConnection } from './config.js';
 import { createReminderDatabases } from './reminder-databases.js';
+import { ReminderDeliveryError, type ReminderSender } from './reminder-email.js';
 import {
   createReminderQueue,
   createReminderWorker,
+  deliverDueReminders,
   dispatchReminders,
   processReminder,
   REMINDER_QUEUE,
@@ -369,7 +371,6 @@ describe.skipIf(process.env.REMINDER_INTEGRATION !== '1')(
       const shared = createReminderDatabases({ DATABASE_URL: sharedUrl });
       try {
         const org = await db.organization.create({ data: { name: 'Shared lab' } });
-        expect(await shared.organizations()).toContain(org.id);
         expect(await shared.resolve(org.id)).not.toBeNull();
         const customer = await db.customer.create({
           data: { organizationId: org.id, name: 'Shared cliente', phone: '00000000000' },
@@ -408,6 +409,7 @@ describe.skipIf(process.env.REMINDER_INTEGRATION !== '1')(
           org.id,
           db,
         );
+        expect(await shared.organizations()).toContain(org.id);
         const [row] = await db.$queryRaw<
           Outbox[]
         >`SELECT * FROM "ReminderOutbox" WHERE "appointmentId" = ${appointment.id}::uuid`;
@@ -437,6 +439,100 @@ describe.skipIf(process.env.REMINDER_INTEGRATION !== '1')(
         await shared.close();
         await db.$disconnect();
       }
+    });
+
+    describe('entrega por e-mail', () => {
+      const setEmail = (email: string | null) =>
+        clients[0].customer.update({ where: { id: fixtures[0].customerId }, data: { email } });
+      const pending = async () => {
+        const appointment = await reserve(0, 2);
+        return (await rows(0, appointment.id))[0];
+      };
+      const reload = async (row: Outbox) =>
+        (await rows(0, row.appointmentId))[0] as Outbox & {
+          attempts: number;
+          nextAttemptAt: Date | null;
+          lastError: string | null;
+        };
+      const deliver = (row: Outbox, send: ReminderSender) =>
+        processReminder({ name: 'reminder', data: dataFor(row) }, databases, send);
+      beforeAll(async () => {
+        await setEmail('cliente@example.test');
+      });
+
+      it('envia uma única vez, mesmo com dois processos simultâneos', async () => {
+        const row = await pending();
+        const send = vi.fn(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 200));
+        });
+        const results = await Promise.allSettled([deliver(row, send), deliver(row, send)]);
+        expect(send).toHaveBeenCalledOnce();
+        expect(send).toHaveBeenCalledWith(
+          expect.objectContaining({
+            id: row.id,
+            customerEmail: 'cliente@example.test',
+            organizationName: 'Lembretes 0',
+            serviceName: 'Serviço lab',
+          }),
+        );
+        expect(results.filter((r) => r.status === 'fulfilled' && r.value === 'sent')).toHaveLength(
+          1,
+        );
+        const stored = await reload(row);
+        expect(stored).toMatchObject({ status: 'SENT', attempts: 1, nextAttemptAt: null });
+        expect(stored.processedAt).not.toBeNull();
+        expect(await deliver(row, send)).toBe('skipped');
+        expect(send).toHaveBeenCalledOnce();
+      });
+
+      it('falha do provedor adia, preserva o pedido e desiste após o limite', async () => {
+        const row = await pending();
+        const send = vi.fn().mockRejectedValue(new ReminderDeliveryError('HTTP 503 x'));
+        await expect(deliver(row, send)).rejects.toMatchObject({ delayMs: 60000 });
+        expect(await reload(row)).toMatchObject({ status: 'PENDING', lastError: 'HTTP 503 x' });
+        // Antes da hora da nova tentativa, não há outro envio.
+        await expect(deliver(row, send)).rejects.toThrow('Lembrete ainda não está no horário');
+        expect(send).toHaveBeenCalledOnce();
+        await clients[0].$executeRaw`UPDATE "ReminderOutbox"
+          SET "attempts" = 5, "nextAttemptAt" = NOW() WHERE "id" = ${row.id}::uuid`;
+        expect(await deliver(row, send)).toBe('failed');
+        expect(await reload(row)).toMatchObject({ status: 'FAILED', attempts: 6 });
+      });
+
+      it('não envia para cliente sem e-mail nem para reserva cancelada', async () => {
+        const send = vi.fn();
+        const cancelled = await pending();
+        await cancelAppointment(cancelled.appointmentId, cancelled.organizationId, clients[0]);
+        expect(await deliver(cancelled, send)).toBe('skipped');
+        const withoutEmail = await pending();
+        await setEmail(null);
+        try {
+          expect(await deliver(withoutEmail, send)).toBe('skipped');
+        } finally {
+          await setEmail('cliente@example.test');
+        }
+        expect(await reload(withoutEmail)).toMatchObject({
+          status: 'SKIPPED',
+          lastError: 'cliente sem e-mail',
+        });
+        expect(send).not.toHaveBeenCalled();
+      });
+
+      it('sem Redis, o ciclo da API envia somente os vencidos', async () => {
+        const due = await pending();
+        const later = await reserve(0, 48);
+        const sent: string[] = [];
+        await deliverDueReminders(
+          databases,
+          async (message) => {
+            sent.push(message.id);
+          },
+          () => {},
+        );
+        expect(sent).toContain(due.id);
+        expect((await reload(due)).status).toBe('SENT');
+        expect((await rows(0, later.id))[0].status).toBe('PENDING');
+      });
     });
   },
 );
