@@ -7,6 +7,9 @@ import { authApi } from '../../api/index.js';
 import { useAuth } from '../../context/useAuth.js';
 import { GoogleSignInButton } from './GoogleSignInButton.js';
 
+// Sem Client ID, o aviso de configuração interessa a quem desenvolve, não ao cliente do site.
+const showGoogle = import.meta.env.DEV || Boolean(import.meta.env.VITE_GOOGLE_CLIENT_ID?.trim());
+
 export const AuthPage: React.FC = () => {
   const { login, loginWithGoogle, register, sessionNotice } = useAuth();
   const [mode, setMode] = useState<'login' | 'register' | 'forgot'>('login');
@@ -247,16 +250,20 @@ export const AuthPage: React.FC = () => {
           >
             Esqueci minha senha
           </Button>
-          <div className="auth-divider" aria-hidden="true">
-            <span />
-            <small>ou</small>
-            <span />
-          </div>
-          <GoogleSignInButton
-            disabled={isLoading}
-            onCredential={handleGoogleCredential}
-            onError={handleGoogleError}
-          />
+          {showGoogle && (
+            <>
+              <div className="auth-divider" aria-hidden="true">
+                <span />
+                <small>ou</small>
+                <span />
+              </div>
+              <GoogleSignInButton
+                disabled={isLoading}
+                onCredential={handleGoogleCredential}
+                onError={handleGoogleError}
+              />
+            </>
+          )}
         </form>
       ) : (
         <form onSubmit={handleRegisterSubmit} className="auth-form">
