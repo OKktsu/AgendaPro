@@ -15,6 +15,8 @@ import {
 import { Input } from '../../components/common/Input.js';
 import { Modal } from '../../components/common/Modal.js';
 import type { Customer } from '../../types/api.js';
+import { formatShortDate, getAppointmentDateString } from '../../utils/formatters.js';
+import { getInitials, toneByText } from '../../utils/tone.js';
 
 export const CustomersPage: React.FC = () => {
   const [customers, setCustomers] = useState<Customer[]>([]);
@@ -146,12 +148,6 @@ export const CustomersPage: React.FC = () => {
     }
   };
 
-  const getInitials = (custName: string) => {
-    const parts = custName.trim().split(/\s+/);
-    if (parts.length === 1) return parts[0].substring(0, 2).toUpperCase();
-    return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
-  };
-
   const errorAlert = errorMessage ? (
     <Alert
       type="error"
@@ -255,10 +251,15 @@ export const CustomersPage: React.FC = () => {
             <div key={customer.id} className="item-card">
               <div className="item-card-header">
                 <div className="item-card-title-group">
-                  <div className="customer-avatar">{getInitials(customer.name)}</div>
+                  <div className={`avatar avatar-lg ${toneByText(customer.name)}`}>
+                    {getInitials(customer.name)}
+                  </div>
                   <div>
                     <h3 className="item-card-title">{customer.name}</h3>
-                    <span className="customer-id-tag">Cliente Ativo</span>
+                    <span className="customer-id-tag">
+                      Desde {formatShortDate(getAppointmentDateString(customer.createdAt))}/
+                      {getAppointmentDateString(customer.createdAt).slice(0, 4)}
+                    </span>
                   </div>
                 </div>
                 <Button
@@ -295,7 +296,7 @@ export const CustomersPage: React.FC = () => {
                     <span className="item-detail-label flex items-center gap-1">
                       <MailIcon size={16} /> E-mail:
                     </span>
-                    <span className="item-detail-value text-slate-400">Não informado</span>
+                    <span className="item-detail-value text-muted">Não informado</span>
                   </div>
                 )}
               </div>

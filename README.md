@@ -366,5 +366,5 @@ O frontend se comunica com a API Fastify centralizada. Para configurar o endere�
    - A aba **"Histórico"** mostra quem criou, alterou ou cancelou cada registro, com os valores antes e depois.
    - Cada reserva guarda o preço da época: mudar o preço do serviço não altera reservas existentes.
 9. **Cancelar Reserva**:
-   - Na lista da Agenda Diária, selecione o atendimento desejado para inspecionar os detalhes no painel lateral.
+   - Na grade do dia, com uma coluna por profissional, selecione o atendimento desejado para ver os detalhes.
    - Clique em **"Cancelar Agendamento"** e confirme a operação. O slot será liberado instantaneamente.

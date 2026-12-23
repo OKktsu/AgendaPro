@@ -19,7 +19,7 @@ const MainRouter: React.FC = () => {
 
   if (isLoading) {
     return (
-      <div className="auth-container">
+      <div className="app-loading">
         <div className="loading-state">
           <div className="btn-spinner" style={{ width: 36, height: 36, borderWidth: 3 }} />
           <span style={{ fontSize: '1rem', fontWeight: 600 }}>Carregando AgendaPro...</span>

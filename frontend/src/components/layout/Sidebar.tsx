@@ -1,13 +1,8 @@
 import React from 'react';
-import {
-  BadgeIcon,
-  CalendarIcon,
-  ClockIcon,
-  LogoutIcon,
-  ScissorsIcon,
-  UsersIcon,
-} from '../common/Icons.js';
+import { BadgeIcon, CalendarIcon, ClockIcon, ScissorsIcon, UsersIcon } from '../common/Icons.js';
+import { BrandMark } from '../common/Brand.js';
 import { useAuth } from '../../context/useAuth.js';
+import { AccountPanel } from './AccountPanel.js';
 
 export type NavTab = 'agenda' | 'customers' | 'services' | 'team' | 'history';
 
@@ -24,7 +19,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   isOpenOnMobile = false,
   onCloseMobile,
 }) => {
-  const { user, organization, logout } = useAuth();
+  const { user, organization } = useAuth();
 
   const handleNavClick = (tab: NavTab) => {
     onTabChange(tab);
@@ -50,15 +45,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <div className="sidebar-top">
           {/* Logo & Brand */}
           <div className="sidebar-brand">
-            <div className="sidebar-brand-icon">
-              <CalendarIcon size={22} />
-            </div>
+            <BrandMark size={38} />
             <span className="sidebar-brand-name">AgendaPro</span>
           </div>
 
           {/* Organization Unit Card */}
           <div className="sidebar-unit-card">
-            <span className="sidebar-unit-label">Organização</span>
+            <span className="sidebar-unit-label">Empresa</span>
             <span className="sidebar-unit-name truncate" title={organization?.name}>
               {organization?.name ?? (user?.role === 'OWNER' ? 'Proprietário' : 'Colaborador')}
             </span>
@@ -74,6 +67,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   type="button"
                   className={`sidebar-nav-item ${isActive ? 'sidebar-nav-item-active' : ''}`}
                   onClick={() => handleNavClick(item.id)}
+                  aria-current={isActive ? 'page' : undefined}
                 >
                   <span className="sidebar-nav-icon">{item.icon}</span>
                   <span className="sidebar-nav-label">{item.label}</span>
@@ -83,15 +77,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </nav>
         </div>
 
-        {/* Sidebar Footer with Logout */}
-        <div className="sidebar-bottom">
-          <button type="button" className="sidebar-nav-item sidebar-logout-btn" onClick={logout}>
-            <span className="sidebar-nav-icon">
-              <LogoutIcon size={20} />
-            </span>
-            <span className="sidebar-nav-label">Sair</span>
-          </button>
-        </div>
+        <AccountPanel />
       </aside>
     </>
   );

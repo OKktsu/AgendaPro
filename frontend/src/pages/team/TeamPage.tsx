@@ -16,7 +16,8 @@ import { Input } from '../../components/common/Input.js';
 import { Modal } from '../../components/common/Modal.js';
 import { useAuth } from '../../context/useAuth.js';
 import type { ProfessionalWithServices, Service, Weekday, WorkSchedule } from '../../types/api.js';
-import { getWeekdayLabel, WEEKDAY_LABELS } from '../../utils/formatters.js';
+import { getWeekdayLabel, WEEKDAY_LABELS, WEEKDAY_SHORT_LABELS } from '../../utils/formatters.js';
+import { getInitials, toneByIndex } from '../../utils/tone.js';
 
 export const TeamPage: React.FC = () => {
   const { user } = useAuth();
@@ -93,12 +94,6 @@ export const TeamPage: React.FC = () => {
   useEffect(() => {
     loadData();
   }, [loadData]);
-
-  const getInitials = (name: string) => {
-    const parts = name.trim().split(/\s+/);
-    if (parts.length === 1) return parts[0].substring(0, 2).toUpperCase();
-    return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
-  };
 
   const handleOpenProfessionalModal = (prof: ProfessionalWithServices | null) => {
     setEditingProfessional(prof);
@@ -338,16 +333,16 @@ export const TeamPage: React.FC = () => {
         />
       ) : (
         <div className="flex flex-col gap-6">
-          {professionals.map((prof) => {
+          {professionals.map((prof, index) => {
             const schedules = schedulesMap[prof.id] || [];
             const linkedServices = prof.services || [];
 
             return (
-              <div key={prof.id} className="team-card">
+              <div key={prof.id} className={`team-card ${toneByIndex(index)}`}>
                 {/* Header do Card */}
                 <div className="team-card-header">
                   <div className="team-card-profile">
-                    <div className="team-avatar">{getInitials(prof.name)}</div>
+                    <div className="avatar avatar-xl">{getInitials(prof.name)}</div>
                     <div>
                       <h3 className="team-name">{prof.name}</h3>
                       <span className={`team-badge ${prof.active ? '' : 'status-inactive'}`.trim()}>
@@ -445,27 +440,42 @@ export const TeamPage: React.FC = () => {
                         definir o expediente deste profissional.
                       </p>
                     ) : (
-                      <div className="schedules-grid">
-                        {schedules.map((sch) => (
-                          <div key={sch.id} className="schedule-item">
-                            <div className="schedule-info">
-                              <span className="schedule-day">{getWeekdayLabel(sch.weekday)}</span>
-                              <span className="schedule-time tabular-nums">
-                                {sch.startTime} às {sch.endTime}
-                              </span>
-                            </div>
-                            <button
-                              type="button"
-                              className="schedule-delete-btn"
-                              onClick={() => handleDeleteSchedule(prof.id, sch.id)}
-                              title="Remover horário"
-                              aria-label={`Remover horário de ${getWeekdayLabel(sch.weekday)}`}
+                      <ul className="week-strip">
+                        {(Object.keys(WEEKDAY_SHORT_LABELS) as Weekday[]).map((day) => {
+                          const shifts = schedules.filter((sch) => sch.weekday === day);
+                          return (
+                            <li
+                              key={day}
+                              className={`week-strip-day ${shifts.length === 0 ? 'week-strip-off' : ''}`}
                             >
-                              <TrashIcon size={16} />
-                            </button>
-                          </div>
-                        ))}
-                      </div>
+                              <span className="week-strip-name" title={getWeekdayLabel(day)}>
+                                {WEEKDAY_SHORT_LABELS[day]}
+                              </span>
+                              {shifts.length === 0 && (
+                                <span className="week-strip-empty">Sem horário</span>
+                              )}
+                              {shifts.map((sch) => (
+                                <span key={sch.id} className="week-strip-shift tabular-nums">
+                                  <span>
+                                    {sch.startTime}
+                                    <span className="week-strip-to"> às </span>
+                                    {sch.endTime}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    className="schedule-delete-btn"
+                                    onClick={() => handleDeleteSchedule(prof.id, sch.id)}
+                                    title="Remover horário"
+                                    aria-label={`Remover horário de ${getWeekdayLabel(day)}, ${sch.startTime} às ${sch.endTime}`}
+                                  >
+                                    <TrashIcon size={15} />
+                                  </button>
+                                </span>
+                              ))}
+                            </li>
+                          );
+                        })}
+                      </ul>
                     )}
                   </div>
                 )}

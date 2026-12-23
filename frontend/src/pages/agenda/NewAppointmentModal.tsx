@@ -12,6 +12,8 @@ interface NewAppointmentModalProps {
   isOpen: boolean;
   onClose: () => void;
   defaultDate: string;
+  /** Profissional já escolhido quando o modal é aberto pela coluna dele. */
+  defaultProfessionalId?: string;
   customers: Customer[];
   professionals: ProfessionalWithServices[];
   services: Service[];
@@ -22,6 +24,7 @@ export const NewAppointmentModal: React.FC<NewAppointmentModalProps> = ({
   isOpen,
   onClose,
   defaultDate,
+  defaultProfessionalId,
   customers,
   professionals,
   services,
@@ -52,18 +55,21 @@ export const NewAppointmentModal: React.FC<NewAppointmentModalProps> = ({
       setSelectedSlot('');
       setErrorMessage(null);
       setAvailabilityError(null);
+      if (defaultProfessionalId) setProfessionalId(defaultProfessionalId);
     }
-  }, [isOpen, defaultDate]);
+  }, [isOpen, defaultDate, defaultProfessionalId]);
 
   useEffect(() => {
     if (!isOpen) return;
     if (customers.length > 0 && !customerId) {
       setCustomerId(customers[0].id);
     }
-    if (professionals.length > 0 && !professionals.some((p) => p.id === professionalId)) {
-      setProfessionalId(professionals[0].id);
+    if (professionals.length > 0) {
+      setProfessionalId((current) =>
+        professionals.some((p) => p.id === current) ? current : professionals[0].id,
+      );
     }
-  }, [isOpen, customers, professionals, customerId, professionalId]);
+  }, [isOpen, customers, professionals, customerId]);
 
   // Filtra serviços oferecidos pelo profissional selecionado
   const availableServices = useMemo<Service[]>(() => {
