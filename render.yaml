@@ -25,9 +25,9 @@ services:
         generateValue: true
       - key: CORS_ORIGIN
         sync: false
-      # Conferir após o primeiro deploy: ver "IP dos visitantes" em docs/deploy.md.
+      # Valor medido no serviço publicado: ver "IP dos visitantes" em docs/deploy.md.
       - key: TRUST_PROXY
-        value: '1'
+        value: '3'
       - key: GOOGLE_CLIENT_ID
         sync: false
       - key: REMINDERS_IN_API

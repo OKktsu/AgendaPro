@@ -33,8 +33,15 @@ e histórico.
    Transaction pooler (6543) não serve para as migrations. Acrescente ao final:
 
    ```text
-   ?sslmode=require&connection_limit=5
+   ?sslmode=require&connection_limit=5&connect_timeout=15
    ```
+
+   Use uma senha só com letras e números. Símbolos como `#`, `/` e `?` quebram o endereço, e a API
+   para com `invalid port number`. Já `Can't reach database server` também aparece quando a senha
+   está errada: confira os logs do pooler no Supabase.
+
+   O serviço publicado usa o papel `agendapro_app`, dono apenas das tabelas da aplicação, em vez do
+   `postgres`. No pooler, o usuário fica `agendapro_app.ID_DO_PROJETO`.
 
 O projeto gratuito é pausado após cerca de uma semana com pouca atividade no banco.
 
@@ -74,14 +81,17 @@ nova não entra no ar.
 O plano gratuito desliga a API após 15 minutos sem acesso. O próximo visitante espera cerca de um
 minuto, e **nenhum lembrete sai enquanto ela está desligada**; os que ainda valem são enviados
 quando ela volta. Para evitar isso, crie um monitor gratuito (UptimeRobot, cron-job.org) que acesse
-`/health` a cada 10 minutos. As 750 horas gratuitas por mês cobrem um único serviço sempre ligado.
+`/health` a cada 10 minutos. As 750 horas gratuitas por mês são divididas entre todos os serviços da
+conta e cobrem um único sempre ligado: com outros projetos no Render, elas podem acabar antes do fim
+do mês.
 
 ### IP dos visitantes
 
-O limite de 10 tentativas de login por minuto depende do IP correto. O Render não documenta quantos
-proxies ficam na frente do serviço, então confira após publicar: acesse `/health` do seu navegador e
-compare o `remoteAddress` dessa requisição nos logs com o seu IP público. Se for diferente, aumente
-`TRUST_PROXY` em 1 e repita. Pare no primeiro valor que mostrar o seu IP: acima dele, o visitante
+O limite de 10 tentativas de login por minuto depende do IP correto. O `render.yaml` usa
+`TRUST_PROXY=3`, valor medido no serviço publicado: com 1 aparece um IP interno do Render, com 2 o da
+borda, e com 3 o do visitante, mesmo quando ele envia um `X-Forwarded-For` falso. O Render não
+documenta esse número. Se ele mudar, acesse `/health` do seu navegador, compare o `remoteAddress` nos
+logs com o seu IP público e pare no primeiro valor que mostrar o seu IP: acima dele, o visitante
 consegue falsificar o próprio endereço.
 
 ### Recuperação de senha
