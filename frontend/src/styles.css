@@ -2190,6 +2190,12 @@ select.input-field {
   gap: 1.125rem;
 }
 
+.auth-hint {
+  color: var(--color-ink-secondary);
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+
 .auth-divider {
   display: flex;
   align-items: center;

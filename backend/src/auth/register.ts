@@ -9,11 +9,13 @@ import type { GoogleIdentity } from './google.js';
 
 const scrypt = promisify(scryptCallback);
 
+export const newPasswordSchema = z.string().min(8).max(72);
+
 export const registerBodySchema = z.object({
   organizationName: z.string().trim().min(2).max(120),
   name: z.string().trim().min(2).max(120),
   email: z.string().trim().email().max(254),
-  password: z.string().min(8).max(72),
+  password: newPasswordSchema,
   googleCredential: z.string().min(1).max(10_000).optional(),
 });
 

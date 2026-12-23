@@ -3,12 +3,13 @@ import { Alert } from '../../components/common/Alert.js';
 import { Button } from '../../components/common/Button.js';
 import { CalendarIcon } from '../../components/common/Icons.js';
 import { Input } from '../../components/common/Input.js';
+import { authApi } from '../../api/index.js';
 import { useAuth } from '../../context/useAuth.js';
 import { GoogleSignInButton } from './GoogleSignInButton.js';
 
 export const AuthPage: React.FC = () => {
   const { login, loginWithGoogle, register, sessionNotice } = useAuth();
-  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [mode, setMode] = useState<'login' | 'register' | 'forgot'>('login');
 
   // Form states
   const [email, setEmail] = useState('');
@@ -36,6 +37,26 @@ export const AuthPage: React.FC = () => {
     } finally {
       setIsLoading(false);
     }
+  };
+
+  const handleForgotSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    setIsLoading(true);
+    try {
+      setSuccessMessage((await authApi.forgotPassword(email)).message);
+    } catch (err: unknown) {
+      setErrorMessage((err as { message?: string }).message || 'Não foi possível enviar o link.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const openMode = (next: 'login' | 'forgot') => {
+    setMode(next);
+    setErrorMessage(null);
+    setSuccessMessage(null);
   };
 
   const handleGoogleCredential = useCallback(
@@ -166,7 +187,33 @@ export const AuthPage: React.FC = () => {
         )}
 
         {/* Form Body */}
-        {mode === 'login' ? (
+        {mode === 'forgot' ? (
+          <form onSubmit={handleForgotSubmit} className="auth-form">
+            <p className="auth-hint">
+              Informe o e-mail da sua conta. Enviaremos um link para você criar uma nova senha.
+            </p>
+            <Input
+              label="E-mail"
+              type="email"
+              required
+              autoComplete="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="seu@email.com"
+            />
+            <Button type="submit" size="lg" className="w-full mt-2" isLoading={isLoading}>
+              Enviar link
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              className="w-full"
+              onClick={() => openMode('login')}
+            >
+              Voltar ao login
+            </Button>
+          </form>
+        ) : mode === 'login' ? (
           <form onSubmit={handleLoginSubmit} className="auth-form">
             <Input
               label="E-mail"
@@ -194,6 +241,14 @@ export const AuthPage: React.FC = () => {
               isLoading={isLoading}
             >
               Acessar Sistema
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              className="w-full"
+              onClick={() => openMode('forgot')}
+            >
+              Esqueci minha senha
             </Button>
             <div className="auth-divider" aria-hidden="true">
               <span />

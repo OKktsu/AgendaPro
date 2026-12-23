@@ -26,6 +26,7 @@ export function createAccountsRuntime(accountsUrl: string, databaseUrlsJson: str
   );
   const auth = createAccountsAuth(accounts, resolver, databaseUrls);
   return {
+    identityTable: accounts.account,
     dependencies: {
       authorizeTenantContext: createMembershipAuthorizer(accounts),
       tenantDatabaseResolver: resolver,

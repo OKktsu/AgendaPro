@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
-import { ReminderDeliveryError, type ReminderSender } from './reminder-email.js';
+import { EmailDeliveryError } from '../email/email.js';
+import type { ReminderSender } from './reminder-email.js';
 
 export type ReminderSql = {
   $queryRaw<T = unknown>(
@@ -179,7 +180,7 @@ export async function deliverStoredReminder(
   try {
     await send({ ...claimed, id: row.id, customerEmail: claimed.customerEmail });
   } catch (error) {
-    if (!(error instanceof ReminderDeliveryError)) throw error;
+    if (!(error instanceof EmailDeliveryError)) throw error;
     if (claimed.attempts >= MAX_DELIVERY_ATTEMPTS) {
       await finish('FAILED', error.code);
       return 'failed';

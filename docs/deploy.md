@@ -84,6 +84,14 @@ compare o `remoteAddress` dessa requisição nos logs com o seu IP público. Se 
 `TRUST_PROXY` em 1 e repita. Pare no primeiro valor que mostrar o seu IP: acima dele, o visitante
 consegue falsificar o próprio endereço.
 
+### Recuperação de senha
+
+Usa a mesma conta da Brevo, mesmo com `REMINDERS_IN_API=false`. O link do e-mail aponta para o
+primeiro endereço de `CORS_ORIGIN`; sem ele ou sem as variáveis de e-mail, "Esqueci minha senha"
+avisa que o recurso está indisponível. O link vale por 1 hora e uma única vez, com até 3 e-mails por
+hora para cada conta. Trocar a senha não encerra sessões já abertas em outros aparelhos: elas
+expiram em até 24 horas.
+
 ## 4. Vercel
 
 1. Importe o repositório com **Root Directory** igual a `frontend`. O framework Vite é detectado.
@@ -97,3 +105,6 @@ consegue falsificar o próprio endereço.
 Cadastre uma empresa, um serviço, um profissional com expediente e um cliente com um e-mail seu.
 Crie uma reserva para menos de 24 horas: o lembrete deve chegar em até dois minutos. No log da API
 aparece `Lembrete <id>: sent.`; em falha, a coluna `lastError` de `ReminderOutbox` guarda o motivo.
+
+Saia da conta e use **Esqueci minha senha**: o e-mail deve chegar, e o link deve abrir o seu site na
+tela de nova senha.

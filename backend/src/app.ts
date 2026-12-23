@@ -22,6 +22,11 @@ import {
   type GoogleIdentity,
 } from './auth/google.js';
 import {
+  forgotPasswordBodySchema,
+  resetPasswordBodySchema,
+  type PasswordRecovery,
+} from './auth/password-recovery.js';
+import {
   createAuthMiddleware,
   createRequireOwnerMiddleware,
   getTenantContext,
@@ -111,6 +116,8 @@ type AppDependencies = {
     input: Parameters<typeof loginUser>[0],
     secret: string,
   ) => ReturnType<typeof loginUser>;
+  /** Ausente quando não há provedor de e-mail ou endereço do site configurado. */
+  passwordRecovery?: PasswordRecovery;
   googleClientId?: string;
   verifyGoogleCredential?: typeof verifyGoogleCredential;
   loginWithGoogle?: (
@@ -249,6 +256,34 @@ export function buildApp(dependencies: AppDependencies = {}) {
 
       throw error;
     }
+  });
+
+  const recoveryUnavailable = {
+    message: 'Recuperação de senha indisponível. Fale com o administrador do sistema.',
+  };
+
+  app.post('/auth/forgot-password', limitAuthAttempts, async (request, reply) => {
+    if (!dependencies.passwordRecovery) return reply.code(503).send(recoveryUnavailable);
+    const parsedBody = forgotPasswordBodySchema.safeParse(request.body);
+    if (!parsedBody.success) return reply.code(400).send({ message: 'Informe um e-mail válido.' });
+
+    await dependencies.passwordRecovery.request(parsedBody.data.email, jwtSecret, (code) =>
+      request.log.error({ code }, 'E-mail de recuperação de senha não enviado'),
+    );
+    return reply.code(202).send({
+      message:
+        'Se houver uma conta com este e-mail, enviaremos um link para criar uma nova senha. Confira também o spam.',
+    });
+  });
+
+  app.post('/auth/reset-password', limitAuthAttempts, async (request, reply) => {
+    if (!dependencies.passwordRecovery) return reply.code(503).send(recoveryUnavailable);
+    const parsedBody = resetPasswordBodySchema.safeParse(request.body);
+    if (!parsedBody.success)
+      return reply.code(400).send({ message: 'A senha deve ter de 8 a 72 caracteres.' });
+
+    await dependencies.passwordRecovery.reset(parsedBody.data, jwtSecret);
+    return reply.code(204).send();
   });
 
   app.post('/auth/google', limitAuthAttempts, async (request, reply) => {

@@ -1,9 +1,11 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AuthProvider } from './context/AuthContext.js';
 import { useAuth } from './context/useAuth.js';
 import { AppLayout } from './components/layout/AppLayout.js';
 import type { NavTab } from './components/layout/Sidebar.js';
 import { AuthPage } from './pages/auth/AuthPage.js';
+import { readRecoveryToken } from './pages/auth/recoveryLink.js';
+import { ResetPasswordPage } from './pages/auth/ResetPasswordPage.js';
 import { AgendaPage } from './pages/agenda/AgendaPage.js';
 import { CustomersPage } from './pages/customers/CustomersPage.js';
 import { ServicesPage } from './pages/services/ServicesPage.js';
@@ -44,6 +46,29 @@ const MainRouter: React.FC = () => {
 
 const SessionRouter: React.FC = () => {
   const { sessionVersion } = useAuth();
+  const [recoveryToken, setRecoveryToken] = useState(() => readRecoveryToken(location.hash));
+
+  useEffect(() => {
+    const takeToken = () => {
+      const token = readRecoveryToken(location.hash);
+      if (!token) return;
+      setRecoveryToken(token);
+      // O link não fica na barra de endereço nem no histórico do navegador.
+      history.replaceState(null, '', location.pathname + location.search);
+    };
+    takeToken();
+    window.addEventListener('hashchange', takeToken);
+    return () => window.removeEventListener('hashchange', takeToken);
+  }, []);
+
+  if (recoveryToken)
+    return (
+      <ResetPasswordPage
+        key={recoveryToken}
+        token={recoveryToken}
+        onClose={() => setRecoveryToken(null)}
+      />
+    );
   return <MainRouter key={sessionVersion} />;
 };
 
