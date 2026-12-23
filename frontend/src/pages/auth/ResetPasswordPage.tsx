@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { authApi } from '../../api/index.js';
 import { Alert } from '../../components/common/Alert.js';
 import { Button } from '../../components/common/Button.js';
-import { CalendarIcon } from '../../components/common/Icons.js';
+import { AuthShell } from './AuthShell.js';
 import { Input } from '../../components/common/Input.js';
 import { useAuth } from '../../context/useAuth.js';
 
@@ -45,64 +45,54 @@ export const ResetPasswordPage: React.FC<ResetPasswordPageProps> = ({ token, onC
   };
 
   return (
-    <div className="auth-container">
-      <div className="auth-card">
-        <div className="auth-brand">
-          <div className="auth-brand-icon">
-            <CalendarIcon size={28} />
-          </div>
-          <h1 className="auth-brand-title">Criar nova senha</h1>
-          <p className="auth-brand-subtitle">Escolha a senha que você usará no AgendaPro</p>
+    <AuthShell title="Criar nova senha" subtitle="Escolha a senha que você usará no AgendaPro">
+      {errorMessage && (
+        <Alert
+          type="error"
+          message={errorMessage}
+          onClose={() => setErrorMessage(null)}
+          className="mb-4"
+        />
+      )}
+
+      {isDone ? (
+        <div className="auth-form">
+          <Alert type="success" message="Senha alterada! Entre com a nova senha." />
+          <Button size="lg" className="w-full" onClick={onClose}>
+            Ir para o login
+          </Button>
         </div>
-
-        {errorMessage && (
-          <Alert
-            type="error"
-            message={errorMessage}
-            onClose={() => setErrorMessage(null)}
-            className="mb-4"
+      ) : (
+        <form onSubmit={handleSubmit} className="auth-form">
+          <Input
+            label="Nova senha"
+            type="password"
+            required
+            maxLength={72}
+            autoComplete="new-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="••••••••"
+            helperText="Mínimo de 8 caracteres"
           />
-        )}
-
-        {isDone ? (
-          <div className="auth-form">
-            <Alert type="success" message="Senha alterada! Entre com a nova senha." />
-            <Button size="lg" className="w-full" onClick={onClose}>
-              Ir para o login
-            </Button>
-          </div>
-        ) : (
-          <form onSubmit={handleSubmit} className="auth-form">
-            <Input
-              label="Nova senha"
-              type="password"
-              required
-              maxLength={72}
-              autoComplete="new-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••••"
-              helperText="Mínimo de 8 caracteres"
-            />
-            <Input
-              label="Repita a nova senha"
-              type="password"
-              required
-              maxLength={72}
-              autoComplete="new-password"
-              value={confirmation}
-              onChange={(e) => setConfirmation(e.target.value)}
-              placeholder="••••••••"
-            />
-            <Button type="submit" size="lg" className="w-full mt-2" isLoading={isLoading}>
-              Salvar nova senha
-            </Button>
-            <Button type="button" variant="ghost" className="w-full" onClick={onClose}>
-              Voltar
-            </Button>
-          </form>
-        )}
-      </div>
-    </div>
+          <Input
+            label="Repita a nova senha"
+            type="password"
+            required
+            maxLength={72}
+            autoComplete="new-password"
+            value={confirmation}
+            onChange={(e) => setConfirmation(e.target.value)}
+            placeholder="••••••••"
+          />
+          <Button type="submit" size="lg" className="w-full mt-2" isLoading={isLoading}>
+            Salvar nova senha
+          </Button>
+          <Button type="button" variant="ghost" className="w-full" onClick={onClose}>
+            Voltar
+          </Button>
+        </form>
+      )}
+    </AuthShell>
   );
 };

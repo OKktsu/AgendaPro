@@ -8,12 +8,9 @@ import {
   CalendarIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
-  ClockIcon,
   CloseIcon,
-  DollarIcon,
   PhoneIcon,
   PlusIcon,
-  UsersIcon,
 } from '../../components/common/Icons.js';
 import type { Appointment, Customer, ProfessionalWithServices, Service } from '../../types/api.js';
 import {
@@ -21,7 +18,6 @@ import {
   addWeeks,
   formatCurrency,
   formatDateDisplay,
-  formatShortDate,
   formatTimeRange,
   formatWeekRangeDisplay,
   getAppointmentDateString,
@@ -31,10 +27,14 @@ import {
   getWeekStart,
   isAppointmentOnDate,
 } from '../../utils/formatters.js';
+import { getInitials, toneByIndex } from '../../utils/tone.js';
 import { CancelAppointmentModal } from './CancelAppointmentModal.js';
+import { DayTimeline, type TimelineColumn } from './DayTimeline.js';
+import { formatWorkload } from './dayTimeline.js';
 import { NewAppointmentModal } from './NewAppointmentModal.js';
 
 const SESSION_VIEW_MODE_KEY = 'agendapro_agenda_view_mode';
+const WEEKDAY_NAMES = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'];
 
 export const AgendaPage: React.FC = () => {
   const [viewMode, setViewMode] = useState<'DAY' | 'WEEK'>(() => {
@@ -60,11 +60,13 @@ export const AgendaPage: React.FC = () => {
   const [isLoadingReferences, setIsLoadingReferences] = useState(true);
   const [isCancelling, setIsCancelling] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [bookingProfessionalId, setBookingProfessionalId] = useState<string>();
 
   // Alerts
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
+  const today = getTodayDateString();
   const weekStart = getWeekStart(selectedDate);
   const latestLoad = useRef(0);
   const [reloadCount, setReloadCount] = useState(0);
@@ -136,6 +138,16 @@ export const AgendaPage: React.FC = () => {
     return new Map(services.map((s) => [s.id, s]));
   }, [services]);
 
+  // Cada profissional mantém a mesma cor em todas as telas.
+  const toneOf = (professionalId: string) =>
+    toneByIndex(professionals.findIndex((p) => p.id === professionalId));
+
+  const openNewAppointment = (professionalId?: string) => {
+    const preferred = professionalId ?? selectedProfessionalFilter;
+    setBookingProfessionalId(preferred === 'ALL' ? undefined : preferred);
+    setIsModalOpen(true);
+  };
+
   // Inativos continuam visíveis em reservas antigas, mas não recebem novas.
   const bookableProfessionals = useMemo(
     () => professionals.filter((p) => p.active),
@@ -194,14 +206,14 @@ export const AgendaPage: React.FC = () => {
     const active = currentList.filter((apt) => apt.status === 'SCHEDULED');
     const cancelled = currentList.filter((apt) => apt.status === 'CANCELLED');
 
-    const totalRevenueCents = active.reduce((acc, apt) => acc + apt.priceInCents, 0);
-
     return {
-      periodLabel: viewMode === 'WEEK' ? 'Agendamentos da Semana' : 'Agendamentos do Dia',
-      totalCount: currentList.length,
       activeCount: active.length,
       cancelledCount: cancelled.length,
-      revenueCents: totalRevenueCents,
+      revenueCents: active.reduce((acc, apt) => acc + apt.priceInCents, 0),
+      bookedMinutes: active.reduce(
+        (acc, apt) => acc + getDurationMinutes(apt.startsAt, apt.endsAt),
+        0,
+      ),
     };
   }, [viewMode, appointmentsForSelectedWeek, appointmentsForSelectedDate]);
 
@@ -212,6 +224,24 @@ export const AgendaPage: React.FC = () => {
     // Fora da lista visível, a seleção anterior mostraria detalhes de outro dia ou profissional.
     return currentList.find((a) => a.id === selectedAppointmentId) || currentList[0] || null;
   }, [selectedAppointmentId, viewMode, appointmentsForSelectedWeek, appointmentsForSelectedDate]);
+
+  // Colunas da grade diária: a equipe ativa e quem mais tiver reserva no dia.
+  const timelineColumns = useMemo<TimelineColumn[]>(() => {
+    const busyIds = new Set(appointmentsForSelectedDate.map((a) => a.professionalId));
+    const known = professionals.flatMap((p, index) => {
+      const isVisible =
+        selectedProfessionalFilter === 'ALL'
+          ? p.active || busyIds.has(p.id)
+          : p.id === selectedProfessionalFilter;
+      return isVisible
+        ? [{ id: p.id, name: p.name, tone: toneByIndex(index), canBook: p.active }]
+        : [];
+    });
+    const unknown = [...busyIds]
+      .filter((id) => !professionals.some((p) => p.id === id))
+      .map((id) => ({ id, name: 'Profissional', tone: toneByIndex(-1), canBook: false }));
+    return [...known, ...unknown];
+  }, [appointmentsForSelectedDate, professionals, selectedProfessionalFilter]);
 
   // Navegação diária
   const handlePrevDay = () => setSelectedDate((prev) => addDays(prev, -1));
@@ -257,13 +287,6 @@ export const AgendaPage: React.FC = () => {
     setSuccessMessage('Novo agendamento realizado com sucesso!');
   };
 
-  const getInitials = (name?: string) => {
-    if (!name) return 'AP';
-    const parts = name.trim().split(/\s+/);
-    if (parts.length === 1) return parts[0].substring(0, 2).toUpperCase();
-    return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
-  };
-
   // Contagens para o ribbon de profissionais conforme a visão atual
   const allFilterCount = useMemo(() => {
     if (viewMode === 'WEEK') {
@@ -294,31 +317,35 @@ export const AgendaPage: React.FC = () => {
     const isCancelled = selectedAppointment.status === 'CANCELLED';
 
     return (
-      <div className="agenda-inspector-panel">
-        <div className="inspector-card">
+      <div
+        className={`agenda-inspector-panel ${selectedAppointmentId === selectedAppointment.id ? 'agenda-inspector-open' : ''}`}
+      >
+        <div className={`inspector-card ${toneOf(selectedAppointment.professionalId)}`}>
           <div className="inspector-header">
-            <div className="flex items-center gap-2">
-              <span className={`inspector-dot ${isCancelled ? 'bg-rose-500' : 'bg-primary'}`} />
-              <span className="inspector-tag">Atendimento Selecionado</span>
-            </div>
-            <Badge variant={isCancelled ? 'cancelled' : 'scheduled'}>
+            <Badge variant={isCancelled ? 'cancelled' : 'scheduled'} dot>
               {isCancelled ? 'Cancelado' : 'Agendado'}
             </Badge>
+            <button
+              type="button"
+              className="inspector-close-btn"
+              onClick={() => setSelectedAppointmentId(null)}
+              aria-label="Fechar detalhes"
+            >
+              <CloseIcon size={20} />
+            </button>
           </div>
 
           {/* Serviço e Preço */}
           <div className="inspector-service-box">
+            <span className="inspector-time tabular-nums">
+              {formatTimeRange(selectedAppointment.startsAt, selectedAppointment.endsAt)}
+            </span>
             <h3 className="inspector-service-name">{service?.name || 'Serviço'}</h3>
-            <div className="inspector-meta-row">
-              <div className="flex items-center gap-1 text-slate-600">
-                <ClockIcon size={16} />
-                <span className="tabular-nums">
-                  {formatTimeRange(selectedAppointment.startsAt, selectedAppointment.endsAt)} (
-                  {getDurationMinutes(selectedAppointment.startsAt, selectedAppointment.endsAt)}{' '}
-                  min)
-                </span>
-              </div>
-              <span className="inspector-price tabular-nums">
+            <div className="inspector-meta-row tabular-nums">
+              <span>
+                {getDurationMinutes(selectedAppointment.startsAt, selectedAppointment.endsAt)} min
+              </span>
+              <span className="inspector-price">
                 {formatCurrency(selectedAppointment.priceInCents)}
               </span>
             </div>
@@ -327,7 +354,7 @@ export const AgendaPage: React.FC = () => {
           {/* Ficha do Cliente */}
           <div className="inspector-client-box">
             <div className="flex items-center gap-3">
-              <div className="inspector-client-avatar">{getInitials(customer?.name)}</div>
+              <div className="avatar avatar-lg tone-neutral">{getInitials(customer?.name)}</div>
               <div>
                 <h4 className="inspector-client-name">{customer?.name || 'Cliente'}</h4>
                 <span className="inspector-client-phone tabular-nums">
@@ -349,9 +376,9 @@ export const AgendaPage: React.FC = () => {
 
           {/* Profissional Responsável */}
           <div className="inspector-prof-row">
-            <span className="inspector-prof-label">Profissional:</span>
+            <span className="inspector-prof-label">Profissional</span>
             <div className="flex items-center gap-2">
-              <div className="prof-mini-avatar">{getInitials(professional?.name)}</div>
+              <div className="avatar avatar-sm">{getInitials(professional?.name)}</div>
               <span className="inspector-prof-name">{professional?.name || 'Profissional'}</span>
             </div>
           </div>
@@ -382,23 +409,14 @@ export const AgendaPage: React.FC = () => {
 
   return (
     <div className="agenda-layout">
-      {/* Top Command Bar */}
-      <div className="agenda-command-bar">
-        <div className="agenda-command-left">
-          <div>
-            <div className="agenda-tagline">
-              <span className="agenda-dot" /> Visão Operacional da Agenda
-            </div>
-            <h1 className="agenda-heading">
-              {viewMode === 'WEEK' ? 'Agenda Semanal' : 'Agenda Diária'}
-            </h1>
-          </div>
-
-          {/* Alternância de Modo de Visualização (Dia / Semana) */}
+      {/* Cabeçalho: período, navegação e números da visão atual */}
+      <section className="agenda-hero">
+        <div className="agenda-hero-top">
           <div className="view-mode-switcher" role="group" aria-label="Modo de visualização">
             <button
               type="button"
               className={`view-mode-btn ${viewMode === 'DAY' ? 'view-mode-btn-active' : ''}`}
+              aria-pressed={viewMode === 'DAY'}
               onClick={() => handleViewModeChange('DAY')}
             >
               Dia
@@ -406,13 +424,12 @@ export const AgendaPage: React.FC = () => {
             <button
               type="button"
               className={`view-mode-btn ${viewMode === 'WEEK' ? 'view-mode-btn-active' : ''}`}
+              aria-pressed={viewMode === 'WEEK'}
               onClick={() => handleViewModeChange('WEEK')}
             >
               Semana
             </button>
           </div>
-
-          {/* Navegador de Data e Período */}
           <div className="date-navigator">
             <button
               type="button"
@@ -421,24 +438,7 @@ export const AgendaPage: React.FC = () => {
               aria-label={viewMode === 'WEEK' ? 'Semana anterior' : 'Dia anterior'}
               title={viewMode === 'WEEK' ? 'Semana anterior' : 'Dia anterior'}
             >
-              <ChevronLeftIcon size={18} />
-            </button>
-            <div className="date-nav-display">
-              <CalendarIcon size={18} className="text-primary" />
-              <span className="date-nav-text">
-                {viewMode === 'WEEK'
-                  ? formatWeekRangeDisplay(selectedDate)
-                  : formatDateDisplay(selectedDate)}
-              </span>
-            </div>
-            <button
-              type="button"
-              className="date-nav-btn"
-              onClick={viewMode === 'WEEK' ? handleNextWeek : handleNextDay}
-              aria-label={viewMode === 'WEEK' ? 'Próxima semana' : 'Próximo dia'}
-              title={viewMode === 'WEEK' ? 'Próxima semana' : 'Próximo dia'}
-            >
-              <ChevronRightIcon size={18} />
+              <ChevronLeftIcon size={20} />
             </button>
             <button
               type="button"
@@ -447,23 +447,90 @@ export const AgendaPage: React.FC = () => {
             >
               {viewMode === 'WEEK' ? 'Esta semana' : 'Hoje'}
             </button>
+            <button
+              type="button"
+              className="date-nav-btn"
+              onClick={viewMode === 'WEEK' ? handleNextWeek : handleNextDay}
+              aria-label={viewMode === 'WEEK' ? 'Próxima semana' : 'Próximo dia'}
+              title={viewMode === 'WEEK' ? 'Próxima semana' : 'Próximo dia'}
+            >
+              <ChevronRightIcon size={20} />
+            </button>
           </div>
-        </div>
-
-        {/* CTA Button */}
-        <div className="agenda-command-right">
           <Button
             type="button"
-            variant="primary"
-            size="md"
-            onClick={() => setIsModalOpen(true)}
-            className="flex items-center gap-2"
+            variant="accent"
+            onClick={() => openNewAppointment()}
+            className="agenda-new-btn"
           >
             <PlusIcon size={18} />
             <span>Novo Agendamento</span>
           </Button>
         </div>
-      </div>
+
+        <div className="agenda-hero-main">
+          <h1 className="agenda-heading">
+            {viewMode === 'WEEK' ? (
+              <>
+                Semana <span>{formatWeekRangeDisplay(selectedDate)}</span>
+              </>
+            ) : (
+              <>
+                {formatDateDisplay(selectedDate).split(', ')[0]}{' '}
+                <span>{formatDateDisplay(selectedDate).split(', ')[1]}</span>
+              </>
+            )}
+          </h1>
+          <dl className="agenda-figures tabular-nums">
+            <div>
+              <dt>{metrics.activeCount === 1 ? 'reserva' : 'reservas'}</dt>
+              <dd>{metrics.activeCount}</dd>
+            </div>
+            <div>
+              <dt>de serviço</dt>
+              <dd>{formatWorkload(metrics.bookedMinutes)}</dd>
+            </div>
+            <div>
+              <dt>previstos</dt>
+              <dd>{formatCurrency(metrics.revenueCents)}</dd>
+            </div>
+            {metrics.cancelledCount > 0 && (
+              <div>
+                <dt>{metrics.cancelledCount === 1 ? 'cancelada' : 'canceladas'}</dt>
+                <dd>{metrics.cancelledCount}</dd>
+              </div>
+            )}
+          </dl>
+        </div>
+
+        {viewMode === 'DAY' && (
+          <div className="day-strip" role="group" aria-label="Dias da semana">
+            {weekDays.map((day, index) => {
+              const count = (appointmentsByDay[day] || []).filter(
+                (a) => a.status === 'SCHEDULED',
+              ).length;
+              return (
+                <button
+                  key={day}
+                  type="button"
+                  className={`day-strip-btn ${day === today ? 'day-strip-today' : ''}`}
+                  aria-pressed={day === selectedDate}
+                  aria-label={`${formatDateDisplay(day)}, ${count} ${count === 1 ? 'reserva' : 'reservas'}`}
+                  onClick={() => setSelectedDate(day)}
+                >
+                  <span>{WEEKDAY_NAMES[index]}</span>
+                  <strong>{Number(day.slice(8))}</strong>
+                  <span className="day-strip-dots" aria-hidden="true">
+                    {Array.from({ length: Math.min(count, 5) }, (_, dot) => (
+                      <i key={dot} />
+                    ))}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </section>
 
       {/* Alerts */}
       {successMessage && (
@@ -483,59 +550,15 @@ export const AgendaPage: React.FC = () => {
         />
       )}
 
-      {/* Micro-cards de Métricas Operacionais Reais */}
-      <div className="metrics-grid">
-        <div className="metric-card">
-          <div className="metric-info">
-            <span className="metric-label">{metrics.periodLabel}</span>
-            <span className="metric-value tabular-nums">
-              {metrics.totalCount} <span className="metric-unit">reservas</span>
-            </span>
-            <span className="metric-subtext">
-              {metrics.activeCount} ativas · {metrics.cancelledCount} canceladas
-            </span>
-          </div>
-          <div className="metric-icon-box text-primary">
-            <CalendarIcon size={24} />
-          </div>
-        </div>
-
-        <div className="metric-card">
-          <div className="metric-info">
-            <span className="metric-label">Faturamento Previsto</span>
-            <span className="metric-value tabular-nums">
-              {formatCurrency(metrics.revenueCents)}
-            </span>
-            <span className="metric-subtext">Soma dos atendimentos agendados</span>
-          </div>
-          <div className="metric-icon-box text-emerald-600">
-            <DollarIcon size={24} />
-          </div>
-        </div>
-
-        <div className="metric-card">
-          <div className="metric-info">
-            <span className="metric-label">Profissionais Ativos</span>
-            <span className="metric-value tabular-nums">
-              {bookableProfessionals.length} <span className="metric-unit">membros</span>
-            </span>
-            <span className="metric-subtext">Disponíveis para atendimento</span>
-          </div>
-          <div className="metric-icon-box text-blue-600">
-            <UsersIcon size={24} />
-          </div>
-        </div>
-      </div>
-
       {/* Ribbon de Filtro por Profissional */}
       <div className="professional-filter-ribbon">
         <button
           type="button"
           className={`prof-filter-btn ${selectedProfessionalFilter === 'ALL' ? 'prof-filter-btn-active' : ''}`}
+          aria-pressed={selectedProfessionalFilter === 'ALL'}
           onClick={() => setSelectedProfessionalFilter('ALL')}
         >
-          <span className="prof-filter-dot" />
-          <span>Todos os profissionais</span>
+          <span>Todos</span>
           <span className="prof-filter-count">{allFilterCount}</span>
         </button>
 
@@ -548,10 +571,11 @@ export const AgendaPage: React.FC = () => {
             <button
               key={prof.id}
               type="button"
-              className={`prof-filter-btn ${isSelected ? 'prof-filter-btn-active' : ''}`}
+              className={`prof-filter-btn ${toneOf(prof.id)} ${isSelected ? 'prof-filter-btn-active' : ''}`}
+              aria-pressed={isSelected}
               onClick={() => setSelectedProfessionalFilter(prof.id)}
             >
-              <div className="prof-mini-avatar">{getInitials(prof.name)}</div>
+              <span className="avatar avatar-sm">{getInitials(prof.name)}</span>
               <span>{prof.name}</span>
               <span className="prof-filter-count">{count}</span>
             </button>
@@ -567,73 +591,26 @@ export const AgendaPage: React.FC = () => {
         </div>
       ) : viewMode === 'DAY' ? (
         /* VISÃO DIÁRIA */
-        appointmentsForSelectedDate.length === 0 ? (
+        timelineColumns.length === 0 ? (
           <EmptyState
             icon={<CalendarIcon size={48} />}
-            title="Nenhuma reserva para este dia"
-            description="Não há atendimentos marcados nesta data. Clique em 'Novo Agendamento' para criar uma reserva."
-            action={
-              <Button variant="primary" onClick={() => setIsModalOpen(true)}>
-                Novo Agendamento
-              </Button>
-            }
+            title="Sua agenda ainda não tem profissionais"
+            description="Cadastre a equipe, os serviços e os horários de trabalho para começar a receber reservas."
           />
         ) : (
-          <div className="agenda-grid-workspace">
-            {/* Coluna Esquerda: Lista de Agendamentos */}
-            <div className="agenda-appointments-list">
-              {appointmentsForSelectedDate.map((apt) => {
-                const customer = customerMap.get(apt.customerId);
-                const professional = professionalMap.get(apt.professionalId);
-                const service = serviceMap.get(apt.serviceId);
-                const isSelected = selectedAppointment?.id === apt.id;
-                const isCancelled = apt.status === 'CANCELLED';
-
-                return (
-                  <div
-                    key={apt.id}
-                    className={`agenda-card ${isSelected ? 'agenda-card-active' : ''} ${isCancelled ? 'agenda-card-cancelled' : ''}`}
-                    onClick={() => setSelectedAppointmentId(apt.id)}
-                    role="button"
-                    tabIndex={0}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') setSelectedAppointmentId(apt.id);
-                    }}
-                  >
-                    <div
-                      className={`agenda-card-strip ${isCancelled ? 'bg-rose-500' : 'bg-primary'}`}
-                    />
-                    <div className="agenda-card-main">
-                      <div className="agenda-card-top">
-                        <div>
-                          <h4 className="agenda-card-service">{service?.name || 'Serviço'}</h4>
-                          <span className="agenda-card-customer">
-                            {customer?.name || 'Cliente'}
-                          </span>
-                        </div>
-                        <Badge variant={isCancelled ? 'cancelled' : 'scheduled'} dot>
-                          {isCancelled ? 'Cancelado' : 'Confirmado'}
-                        </Badge>
-                      </div>
-
-                      <div className="agenda-card-footer">
-                        <span className="agenda-card-time flex items-center gap-1.5 tabular-nums">
-                          <ClockIcon size={14} />
-                          {formatTimeRange(apt.startsAt, apt.endsAt)} (
-                          {getDurationMinutes(apt.startsAt, apt.endsAt)}m)
-                        </span>
-                        <div className="flex items-center gap-3">
-                          <span className="agenda-card-prof">{professional?.name}</span>
-                          <span className="agenda-card-price tabular-nums">
-                            {formatCurrency(apt.priceInCents)}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+          <div
+            className={`agenda-grid-workspace ${selectedAppointment ? '' : 'agenda-grid-single'}`}
+          >
+            <DayTimeline
+              date={selectedDate}
+              columns={timelineColumns}
+              appointments={appointmentsForSelectedDate}
+              customers={customerMap}
+              services={serviceMap}
+              selectedId={selectedAppointment?.id}
+              onSelect={setSelectedAppointmentId}
+              onBook={openNewAppointment}
+            />
 
             {/* Coluna Direita: Painel Inspector */}
             {selectedAppointment && renderInspectorPanel()}
@@ -641,7 +618,7 @@ export const AgendaPage: React.FC = () => {
         )
       ) : (
         /* VISÃO SEMANAL */
-        <div className="agenda-grid-workspace">
+        <div className="agenda-week-workspace">
           {/* Canvas Semanal com 7 colunas */}
           <div className="agenda-week-container">
             {appointmentsForSelectedWeek.length === 0 && (
@@ -653,37 +630,40 @@ export const AgendaPage: React.FC = () => {
                     ).
                   </span>
                 </div>
-                <Button variant="ghost" size="sm" onClick={() => setIsModalOpen(true)}>
+                <Button variant="ghost" size="sm" onClick={() => openNewAppointment()}>
                   Novo Agendamento
                 </Button>
               </div>
             )}
 
             <div className="agenda-week-grid">
-              {weekDays.map((dayDateStr) => {
+              {weekDays.map((dayDateStr, dayIndex) => {
                 const dayApts = appointmentsByDay[dayDateStr] || [];
-                const isToday = dayDateStr === getTodayDateString();
-                const [y, m, d] = dayDateStr.split('-').map(Number);
-                const dateObj = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
-                const dayIndex = (dateObj.getUTCDay() + 6) % 7; // 0 = Segunda, ..., 6 = Domingo
-                const weekdayShort = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'];
-                const dayLabel = weekdayShort[dayIndex];
+                const isToday = dayDateStr === today;
 
                 return (
                   <div
                     key={dayDateStr}
                     className={`agenda-week-col ${isToday ? 'agenda-week-col-today' : ''}`}
                   >
-                    <div className="agenda-week-col-header">
-                      <div className="week-col-header-top">
-                        <span className="week-col-day-name">{dayLabel}</span>
-                        {isToday && <span className="week-col-today-badge">Hoje</span>}
-                      </div>
-                      <div className="week-col-header-bottom">
-                        <span className="week-col-date-num">{formatShortDate(dayDateStr)}</span>
+                    <button
+                      type="button"
+                      className="agenda-week-col-header"
+                      onClick={() => {
+                        setSelectedDate(dayDateStr);
+                        handleViewModeChange('DAY');
+                      }}
+                      title="Abrir este dia"
+                      aria-label={`Abrir ${formatDateDisplay(dayDateStr)}`}
+                    >
+                      <span className="week-col-day-name">
+                        {isToday ? 'Hoje' : WEEKDAY_NAMES[dayIndex]}
+                      </span>
+                      <span className="week-col-date-num">{Number(dayDateStr.slice(8))}</span>
+                      {dayApts.length > 0 && (
                         <span className="week-col-count">{dayApts.length}</span>
-                      </div>
-                    </div>
+                      )}
+                    </button>
 
                     <div className="agenda-week-col-body">
                       {dayApts.length === 0 ? (
@@ -695,53 +675,30 @@ export const AgendaPage: React.FC = () => {
                           const customer = customerMap.get(apt.customerId);
                           const professional = professionalMap.get(apt.professionalId);
                           const service = serviceMap.get(apt.serviceId);
-                          const isSelected = selectedAppointment?.id === apt.id;
+                          const isSelected = selectedAppointmentId === apt.id;
                           const isCancelled = apt.status === 'CANCELLED';
 
                           return (
-                            <div
+                            <button
                               key={apt.id}
-                              className={`agenda-week-card ${isSelected ? 'agenda-week-card-active' : ''} ${isCancelled ? 'agenda-week-card-cancelled' : ''}`}
+                              type="button"
+                              className={`agenda-week-card ${toneOf(apt.professionalId)} ${isCancelled ? 'agenda-week-card-cancelled' : ''}`}
+                              aria-pressed={isSelected}
                               onClick={() => setSelectedAppointmentId(apt.id)}
-                              role="button"
-                              tabIndex={0}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter') setSelectedAppointmentId(apt.id);
-                              }}
                             >
-                              <div
-                                className={`agenda-week-card-strip ${isCancelled ? 'bg-rose-500' : 'bg-primary'}`}
-                              />
-                              <div className="agenda-week-card-content">
-                                <div className="agenda-week-card-header">
-                                  <span className="agenda-week-card-time tabular-nums">
-                                    <ClockIcon size={12} />
-                                    {formatTimeRange(apt.startsAt, apt.endsAt)}
-                                  </span>
-                                  <Badge variant={isCancelled ? 'cancelled' : 'scheduled'}>
-                                    {isCancelled ? 'Cancelado' : 'Confirmado'}
-                                  </Badge>
-                                </div>
-                                <h5
-                                  className="agenda-week-card-service truncate"
-                                  title={service?.name || 'Serviço'}
-                                >
-                                  {service?.name || 'Serviço'}
-                                </h5>
-                                <div
-                                  className="agenda-week-card-customer truncate"
-                                  title={customer?.name || 'Cliente'}
-                                >
-                                  {customer?.name || 'Cliente'}
-                                </div>
-                                <div
-                                  className="agenda-week-card-prof truncate"
-                                  title={professional?.name || 'Profissional'}
-                                >
-                                  {professional?.name}
-                                </div>
-                              </div>
-                            </div>
+                              <span className="agenda-week-card-time tabular-nums">
+                                {formatTimeRange(apt.startsAt, apt.endsAt)}
+                              </span>
+                              <span className="agenda-week-card-customer">
+                                {customer?.name || 'Cliente'}
+                              </span>
+                              <span className="agenda-week-card-service">
+                                {service?.name || 'Serviço'}
+                              </span>
+                              <span className="agenda-week-card-prof">
+                                {isCancelled ? 'Cancelado' : professional?.name}
+                              </span>
+                            </button>
                           );
                         })
                       )}
@@ -762,6 +719,7 @@ export const AgendaPage: React.FC = () => {
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
         defaultDate={selectedDate}
+        defaultProfessionalId={bookingProfessionalId}
         customers={customers}
         professionals={bookableProfessionals}
         services={bookableServices}

@@ -3,13 +3,7 @@ import { servicesApi } from '../../api/index.js';
 import { Alert } from '../../components/common/Alert.js';
 import { Button } from '../../components/common/Button.js';
 import { EmptyState } from '../../components/common/EmptyState.js';
-import {
-  ClockIcon,
-  DollarIcon,
-  EditIcon,
-  PlusIcon,
-  ScissorsIcon,
-} from '../../components/common/Icons.js';
+import { ClockIcon, EditIcon, PlusIcon, ScissorsIcon } from '../../components/common/Icons.js';
 import { Input } from '../../components/common/Input.js';
 import { Modal } from '../../components/common/Modal.js';
 import { useAuth } from '../../context/useAuth.js';
@@ -174,7 +168,10 @@ export const ServicesPage: React.FC = () => {
       ) : (
         <div className="card-grid">
           {services.map((service) => (
-            <div key={service.id} className="item-card">
+            <div
+              key={service.id}
+              className={`item-card ${service.active ? '' : 'item-card-inactive'}`}
+            >
               <div className="item-card-header">
                 <div className="item-card-title-group">
                   <div className="item-card-icon">
@@ -204,23 +201,11 @@ export const ServicesPage: React.FC = () => {
                 )}
               </div>
 
-              <div className="item-card-details">
-                <div className="item-detail-row">
-                  <span className="item-detail-label flex items-center gap-1">
-                    <ClockIcon size={16} /> Duração:
-                  </span>
-                  <span className="item-detail-value tabular-nums">
-                    {service.durationMinutes} minutos
-                  </span>
-                </div>
-                <div className="item-detail-row">
-                  <span className="item-detail-label flex items-center gap-1">
-                    <DollarIcon size={16} /> Preço:
-                  </span>
-                  <span className="item-detail-value item-price tabular-nums">
-                    {formatCurrency(service.priceInCents)}
-                  </span>
-                </div>
+              <div className="service-figures tabular-nums">
+                <span className="item-price">{formatCurrency(service.priceInCents)}</span>
+                <span className="service-duration">
+                  <ClockIcon size={16} /> {service.durationMinutes} min
+                </span>
               </div>
             </div>
           ))}

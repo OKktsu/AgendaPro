@@ -40,7 +40,7 @@ export const CancelAppointmentModal: React.FC<CancelAppointmentModalProps> = ({
       isOpen={isOpen}
       onClose={isCancelling ? () => {} : onClose}
       title="Confirmar Cancelamento"
-      maxWidth="480px"
+      maxWidth="520px"
     >
       <div className="cancel-modal-content">
         <p className="cancel-modal-description">
