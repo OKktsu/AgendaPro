@@ -71,6 +71,20 @@ export const authApi = {
     });
   },
 
+  async forgotPassword(email: string): Promise<{ message: string }> {
+    return apiFetch<{ message: string }>('/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    });
+  },
+
+  async resetPassword(token: string, password: string): Promise<void> {
+    await apiFetch('/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify({ token, password }),
+    });
+  },
+
   async getMe(): Promise<AuthMeResponse> {
     return apiFetch<AuthMeResponse>('/auth/me', {
       method: 'GET',

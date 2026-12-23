@@ -76,6 +76,8 @@ export function readServerConfig(env: Record<string, string | undefined> = proce
     // Sem lista explícita: desenvolvimento aceita qualquer origem; produção, só a mesma origem.
     corsOrigin: origins.length ? origins : !isProduction,
     trustProxy: environment.TRUST_PROXY,
+    // Endereço do site usado nos links enviados por e-mail; nunca vem da requisição.
+    siteUrl: origins[0] ?? (isProduction ? undefined : 'http://localhost:5173'),
     // Hospedagem sem worker nem Redis: a própria API envia os lembretes vencidos.
     remindersInApi: environment.REMINDERS_IN_API === 'true',
   };

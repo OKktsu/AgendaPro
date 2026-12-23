@@ -1,8 +1,10 @@
 import 'dotenv/config';
 import { buildApp } from './app.js';
 import { createAccountsRuntime } from './accounts/runtime.js';
+import { createPasswordRecovery } from './auth/password-recovery.js';
 import { findSharedOrganization } from './auth/shared-organization.js';
 import { prisma } from './database/prisma.js';
+import { createEmailSender } from './email/email.js';
 import { startDispatcherPolling } from './queue/dispatcher-polling.js';
 import { createReminderDatabases } from './queue/reminder-databases.js';
 import { createReminderSender } from './queue/reminder-email.js';
@@ -16,13 +18,23 @@ const runtime =
   config.databaseMode === 'dedicated'
     ? createAccountsRuntime(config.accountsDatabaseUrl!, config.tenantDatabaseUrls!)
     : undefined;
+const sendEmail = createEmailSender();
+const passwordRecovery =
+  sendEmail && config.siteUrl
+    ? createPasswordRecovery(runtime?.identityTable ?? prisma.user, sendEmail, config.siteUrl)
+    : undefined;
 const app = buildApp({
   getCurrentOrganization: findSharedOrganization,
   ...runtime?.dependencies,
   jwtSecret: config.jwtSecret,
   corsOrigin: config.corsOrigin,
   trustProxy: config.trustProxy,
+  passwordRecovery,
 });
+if (!passwordRecovery)
+  app.log.warn(
+    'Recuperação de senha desligada: configure BREVO_API_KEY, EMAIL_FROM e CORS_ORIGIN.',
+  );
 if (runtime) app.addHook('onClose', () => runtime.close());
 if (sendReminder) {
   const databases = createReminderDatabases(process.env, prisma);

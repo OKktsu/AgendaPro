@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { PrismaClient as AccountsClient } from '@agendapro/accounts-client';
 import { PrismaClient as TenantClient } from '@agendapro/tenant-client';
-import { beforeAll, afterAll, describe, expect, it } from 'vitest';
+import { beforeAll, afterAll, describe, expect, it, vi } from 'vitest';
+import { createPasswordRecovery } from '../auth/password-recovery.js';
+import type { EmailSender } from '../email/email.js';
 import { buildApp } from '../app.js';
 import { updateService } from '../catalog/catalog.js';
 import { createAccountsRuntime } from './runtime.js';
@@ -423,6 +425,28 @@ describe.skipIf(process.env.MULTIBASE_INTEGRATION !== '1')(
         payload: { email: 'lab-a@example.test', password: 'wrong' },
       });
       expect(response.statusCode).toBe(401);
+    });
+
+    it('recuperação de senha troca a credencial em Accounts', async () => {
+      const send = vi.fn<EmailSender>(async () => {});
+      const recovery = createPasswordRecovery(runtime.identityTable, send, 'https://app.test');
+      const login = (value: string) =>
+        app.inject({
+          method: 'POST',
+          url: '/auth/login',
+          payload: { email: 'lab-a@example.test', password: value },
+        });
+      const change = async (value: string) => {
+        await recovery.request('lab-a@example.test', 'lab-jwt-only', () => {});
+        const token = /redefinir-senha=(\S+)/.exec(send.mock.lastCall![0].text)![1];
+        await recovery.reset({ token, password: value }, 'lab-jwt-only');
+      };
+
+      await change('OutraSenha456!');
+      expect((await login('OutraSenha456!')).statusCode).toBe(200);
+      expect((await login(password)).statusCode).toBe(401);
+      await change(password);
+      expect((await login(password)).statusCode).toBe(200);
     });
 
     it('mesmo ID de cliente em duas bases retorna o conteúdo da empresa autenticada', async () => {

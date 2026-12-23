@@ -113,8 +113,8 @@ configuração insegura. Variáveis da API, além de `DATABASE_URL`:
 | `CORS_ORIGIN`      | se o frontend é outro domínio | Origens do frontend, separadas por vírgula (ex.: `https://app.exemplo.com`) |
 | `TRUST_PROXY`      | se há proxy na frente         | Quantos proxies existem entre a internet e a API                            |
 | `GOOGLE_CLIENT_ID` | não                           | Habilita o login com Google                                                 |
-| `BREVO_API_KEY`    | para enviar lembretes         | Chave de API da Brevo                                                       |
-| `EMAIL_FROM`       | para enviar lembretes         | Remetente verificado na Brevo                                               |
+| `BREVO_API_KEY`    | para enviar e-mails           | Chave de API da Brevo                                                       |
+| `EMAIL_FROM`       | para enviar e-mails           | Remetente verificado na Brevo                                               |
 | `REMINDERS_IN_API` | não                           | `true` envia os lembretes pela própria API, sem Redis nem worker            |
 
 As rotas públicas de autenticação aceitam 10 tentativas por minuto por IP. Sem o

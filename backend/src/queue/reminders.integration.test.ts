@@ -13,7 +13,8 @@ import {
 import { LAB_CONFIG, createTenantClient } from '../tenant/multibase-helper.js';
 import { readQueueConfig, workerConnection } from './config.js';
 import { createReminderDatabases } from './reminder-databases.js';
-import { ReminderDeliveryError, type ReminderSender } from './reminder-email.js';
+import { EmailDeliveryError } from '../email/email.js';
+import type { ReminderSender } from './reminder-email.js';
 import {
   createReminderQueue,
   createReminderWorker,
@@ -487,7 +488,7 @@ describe.skipIf(process.env.REMINDER_INTEGRATION !== '1')(
 
       it('falha do provedor adia, preserva o pedido e desiste após o limite', async () => {
         const row = await pending();
-        const send = vi.fn().mockRejectedValue(new ReminderDeliveryError('HTTP 503 x'));
+        const send = vi.fn().mockRejectedValue(new EmailDeliveryError('HTTP 503 x'));
         await expect(deliver(row, send)).rejects.toMatchObject({ delayMs: 60000 });
         expect(await reload(row)).toMatchObject({ status: 'PENDING', lastError: 'HTTP 503 x' });
         // Antes da hora da nova tentativa, não há outro envio.
