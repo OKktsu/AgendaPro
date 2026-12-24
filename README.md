@@ -2,6 +2,12 @@
 
 Plataforma de agendamento para negócios de serviços, com várias empresas na mesma base, reservas que nunca se sobrepõem e lembretes processados em fila.
 
+**[Abrir a demonstração](https://agendapro-sandy-two.vercel.app/)** · entre com `demo@example.com`, senha `demo1234`
+
+O servidor gratuito dorme quando ninguém usa, então o primeiro acesso pode demorar até um minuto.
+
+![Agenda do dia no AgendaPro](docs/tela.webp)
+
 ## O que o projeto mostra
 
 - **Várias empresas na mesma API:** cada requisição carrega o contexto da organização e os dados ficam isolados por empresa.
