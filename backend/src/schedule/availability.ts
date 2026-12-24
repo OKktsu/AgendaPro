@@ -211,6 +211,8 @@ export interface AvailabilityResult {
   serviceDurationMinutes: number;
   slots: string[];
   availableSlots: string[];
+  /** Falso quando o profissional não tem expediente no dia, para distinguir de agenda cheia. */
+  worksOnDate: boolean;
 }
 
 export async function getAvailability(
@@ -311,5 +313,6 @@ export async function getAvailability(
     serviceDurationMinutes: service.durationMinutes,
     slots: availableSlots,
     availableSlots,
+    worksOnDate: schedules.length > 0,
   };
 }

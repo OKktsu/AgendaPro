@@ -36,7 +36,8 @@ export type GoogleLoginResponse =
   | {
       status: 'registration_required';
       profile: { email: string; name: string };
-    };
+    }
+  | { status: 'password_required'; message: string };
 
 export interface AuthRegisterResponse {
   canSwitchOrganization?: boolean;
@@ -172,6 +173,7 @@ export interface AvailabilityResult {
   serviceDurationMinutes: number;
   slots: string[];
   availableSlots: string[];
+  worksOnDate: boolean;
 }
 
 export type AuditEntity = 'APPOINTMENT' | 'CUSTOMER' | 'SERVICE' | 'PROFESSIONAL';

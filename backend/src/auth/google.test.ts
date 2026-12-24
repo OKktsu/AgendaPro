@@ -4,8 +4,10 @@ import { OAuth2Client } from 'google-auth-library';
 import type { prisma } from '../database/prisma.js';
 import { verifyJwt } from './jwt.js';
 import { InvalidCredentialsError } from './login.js';
+import { hashPassword } from './register.js';
 import {
   GoogleAuthenticationUnavailableError,
+  GooglePasswordRequiredError,
   GoogleRegistrationRequiredError,
   InvalidGoogleCredentialError,
   loginWithGoogleIdentity,
@@ -14,6 +16,7 @@ import {
 
 const clientId = 'agendapro-test-client.apps.googleusercontent.com';
 const jwtSecret = 'google-login-test-secret';
+const password = 'senha-da-conta';
 const user = {
   id: '60d98c58-1684-4a11-987c-cf19f7e526c9',
   name: 'Marcelo Luan',
@@ -21,6 +24,7 @@ const user = {
   role: 'OWNER' as const,
   organizationId: '4e0d9057-4648-44a2-8489-3c22098d3a93',
   googleSubject: null,
+  passwordHash: await hashPassword(password),
 };
 
 afterEach(() => {
@@ -90,6 +94,7 @@ describe('loginWithGoogleIdentity', () => {
       { subject: 'google-subject-123', email: user.email },
       jwtSecret,
       db,
+      password,
     );
 
     expect(result.user).toEqual({
@@ -104,6 +109,26 @@ describe('loginWithGoogleIdentity', () => {
       where: { id: user.id, googleSubject: null },
       data: { googleSubject: 'google-subject-123' },
     });
+  });
+
+  it.each([
+    ['sem senha', undefined, GooglePasswordRequiredError],
+    ['com senha errada', 'outra-senha', InvalidCredentialsError],
+  ])('não vincula uma conta existente %s', async (_case, attempt, expected) => {
+    // O cadastro por senha não prova a posse do e-mail: a conta pode ter sido criada por terceiros.
+    const findUnique = vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(user);
+    const updateMany = vi.fn();
+    const db = { user: { findUnique, updateMany } } as unknown as typeof prisma;
+
+    await expect(
+      loginWithGoogleIdentity(
+        { subject: 'google-subject-123', email: user.email },
+        jwtSecret,
+        db,
+        attempt,
+      ),
+    ).rejects.toThrow(expected);
+    expect(updateMany).not.toHaveBeenCalled();
   });
 
   it('requests onboarding for Google identities without an existing account', async () => {
@@ -167,6 +192,7 @@ describe('loginWithGoogleIdentity', () => {
       { subject: 'google-subject-123', email: user.email },
       jwtSecret,
       db,
+      password,
     );
 
     expect(result.user.id).toBe(user.id);

@@ -51,10 +51,10 @@ export const authApi = {
     });
   },
 
-  async loginWithGoogle(credential: string): Promise<GoogleLoginResponse> {
+  async loginWithGoogle(credential: string, password?: string): Promise<GoogleLoginResponse> {
     return apiFetch<GoogleLoginResponse>('/auth/google', {
       method: 'POST',
-      body: JSON.stringify({ credential }),
+      body: JSON.stringify({ credential, password }),
     });
   },
 

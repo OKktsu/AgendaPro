@@ -4,7 +4,11 @@ import { PrismaClient as TenantClient } from '@agendapro/tenant-client';
 import type { z } from 'zod';
 import { InvalidCredentialsError, type loginBodySchema } from '../auth/login.js';
 import { signJwt, type AuthenticatedUser } from '../auth/jwt.js';
-import { GoogleRegistrationRequiredError, type GoogleIdentity } from '../auth/google.js';
+import {
+  assertCanLinkGoogle,
+  GoogleRegistrationRequiredError,
+  type GoogleIdentity,
+} from '../auth/google.js';
 import {
   EmailAlreadyRegisteredError,
   hashPassword,
@@ -116,7 +120,7 @@ export function createAccountsAuth(
     return session(account, secret, tenantId);
   }
 
-  async function loginWithGoogle(identity: GoogleIdentity, secret: string, tenantId?: string) {
+  async function loginWithGoogle(identity: GoogleIdentity, secret: string, password?: string) {
     const linkedAccount = await accounts.account.findUnique({
       where: { googleSubject: identity.subject },
     });
@@ -137,6 +141,7 @@ export function createAccountsAuth(
     }
 
     if (!account.googleSubject) {
+      await assertCanLinkGoogle(password, account.passwordHash);
       const linked = await accounts.account.updateMany({
         where: { id: account.id, googleSubject: null },
         data: { googleSubject: identity.subject },
@@ -154,7 +159,7 @@ export function createAccountsAuth(
       }
     }
 
-    return session(account, secret, tenantId);
+    return session(account, secret);
   }
 
   async function register(

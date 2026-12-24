@@ -13,11 +13,15 @@ import {
   TrashIcon,
 } from '../../components/common/Icons.js';
 import { Input } from '../../components/common/Input.js';
+import { LoadError } from '../../components/common/LoadError.js';
 import { Modal } from '../../components/common/Modal.js';
 import { useAuth } from '../../context/useAuth.js';
 import type { ProfessionalWithServices, Service, Weekday, WorkSchedule } from '../../types/api.js';
 import { getWeekdayLabel, WEEKDAY_LABELS, WEEKDAY_SHORT_LABELS } from '../../utils/formatters.js';
 import { getInitials, toneByIndex } from '../../utils/tone.js';
+
+const ALL_WEEKDAYS = Object.keys(WEEKDAY_LABELS) as Weekday[];
+const WORKDAYS = ALL_WEEKDAYS.slice(0, 5);
 
 export const TeamPage: React.FC = () => {
   const { user } = useAuth();
@@ -26,6 +30,7 @@ export const TeamPage: React.FC = () => {
   const [services, setServices] = useState<Service[]>([]);
   const [schedulesMap, setSchedulesMap] = useState<Record<string, WorkSchedule[]>>({});
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   // Alerts
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -51,13 +56,14 @@ export const TeamPage: React.FC = () => {
   const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false);
   const [selectedProfessionalForSchedule, setSelectedProfessionalForSchedule] =
     useState<ProfessionalWithServices | null>(null);
-  const [weekday, setWeekday] = useState<Weekday>('MONDAY');
+  const [weekdays, setWeekdays] = useState<Weekday[]>([]);
   const [startTime, setStartTime] = useState('08:00');
   const [endTime, setEndTime] = useState('18:00');
   const [isSubmittingSchedule, setIsSubmittingSchedule] = useState(false);
 
   const loadData = useCallback(async () => {
     setIsLoading(true);
+    setLoadError(null);
     try {
       const [profsData, servicesData] = await Promise.all([
         professionalsApi.list(),
@@ -74,18 +80,13 @@ export const TeamPage: React.FC = () => {
       const schedulesObj: Record<string, WorkSchedule[]> = {};
       await Promise.all(
         profsData.map(async (prof) => {
-          try {
-            const schedules = await professionalsApi.listWorkSchedules(prof.id);
-            schedulesObj[prof.id] = schedules;
-          } catch {
-            schedulesObj[prof.id] = [];
-          }
+          schedulesObj[prof.id] = await professionalsApi.listWorkSchedules(prof.id);
         }),
       );
       setSchedulesMap(schedulesObj);
     } catch (err: unknown) {
       const error = err as { message?: string };
-      setErrorMessage(error.message || 'Falha ao carregar equipe e serviços.');
+      setLoadError(error.message || 'Falha ao carregar equipe e serviços.');
     } finally {
       setIsLoading(false);
     }
@@ -200,7 +201,9 @@ export const TeamPage: React.FC = () => {
   // Adicionar Horário de Trabalho
   const handleOpenScheduleModal = (prof: ProfessionalWithServices) => {
     setSelectedProfessionalForSchedule(prof);
-    setWeekday('MONDAY');
+    // Sugere os dias úteis que ainda não têm expediente.
+    const taken = new Set((schedulesMap[prof.id] || []).map((s) => s.weekday));
+    setWeekdays(WORKDAYS.filter((day) => !taken.has(day)));
     setStartTime('08:00');
     setEndTime('18:00');
     setErrorMessage(null);
@@ -216,34 +219,45 @@ export const TeamPage: React.FC = () => {
       return;
     }
 
+    if (weekdays.length === 0) {
+      setErrorMessage('Marque pelo menos um dia da semana.');
+      return;
+    }
+
+    const professionalId = selectedProfessionalForSchedule.id;
+    const failures: { day: Weekday; message: string }[] = [];
     setIsSubmittingSchedule(true);
     setErrorMessage(null);
-    try {
-      const newSchedule = await professionalsApi.createWorkSchedule(
-        selectedProfessionalForSchedule.id,
-        {
+    for (const weekday of weekdays) {
+      try {
+        const created = await professionalsApi.createWorkSchedule(professionalId, {
           weekday,
           startTime,
           endTime,
-        },
-      );
-
-      setSchedulesMap((prev) => ({
-        ...prev,
-        [selectedProfessionalForSchedule.id]: [
-          ...(prev[selectedProfessionalForSchedule.id] || []),
-          newSchedule,
-        ].sort((a, b) => a.startTime.localeCompare(b.startTime)),
-      }));
-
-      setSuccessMessage('Horário de expediente cadastrado com sucesso!');
-      setIsScheduleModalOpen(false);
-    } catch (err: unknown) {
-      const error = err as { message?: string };
-      setErrorMessage(error.message || 'Erro ao cadastrar horário de trabalho.');
-    } finally {
-      setIsSubmittingSchedule(false);
+        });
+        setSchedulesMap((prev) => ({
+          ...prev,
+          [professionalId]: [...(prev[professionalId] || []), created].sort((a, b) =>
+            a.startTime.localeCompare(b.startTime),
+          ),
+        }));
+      } catch (err: unknown) {
+        const message = (err as { message?: string }).message;
+        failures.push({ day: weekday, message: message || 'erro ao cadastrar.' });
+      }
     }
+    setIsSubmittingSchedule(false);
+
+    if (failures.length === 0) {
+      setSuccessMessage('Expediente cadastrado com sucesso!');
+      setIsScheduleModalOpen(false);
+      return;
+    }
+    // Só os dias que falharam continuam marcados: salvar de novo não repete os demais.
+    setWeekdays(failures.map(({ day }) => day));
+    setErrorMessage(
+      `Não cadastrado: ${failures.map(({ day }) => WEEKDAY_LABELS[day]).join(', ')}. ${failures[0].message}`,
+    );
   };
 
   const handleDeleteSchedule = async (profId: string, scheduleId: string) => {
@@ -318,6 +332,8 @@ export const TeamPage: React.FC = () => {
           <div className="btn-spinner" style={{ width: 32, height: 32 }} />
           <span>Carregando profissionais e expedientes...</span>
         </div>
+      ) : loadError ? (
+        <LoadError message={loadError} onRetry={loadData} />
       ) : professionals.length === 0 ? (
         <EmptyState
           icon={<BadgeIcon size={48} />}
@@ -594,24 +610,24 @@ export const TeamPage: React.FC = () => {
       >
         <form onSubmit={handleCreateSchedule} className="modal-form">
           {errorAlert}
-          <div className="input-group">
-            <label htmlFor="weekday-select" className="input-label">
-              Dia da Semana *
-            </label>
-            <select
-              id="weekday-select"
-              className="input-field"
-              value={weekday}
-              onChange={(e) => setWeekday(e.target.value as Weekday)}
-              required
-            >
-              {(Object.keys(WEEKDAY_LABELS) as Weekday[]).map((key) => (
-                <option key={key} value={key}>
-                  {WEEKDAY_LABELS[key]}
-                </option>
-              ))}
-            </select>
-          </div>
+          <fieldset className="weekday-picker">
+            <legend className="input-label">Dias da Semana *</legend>
+            {ALL_WEEKDAYS.map((day) => (
+              <label key={day} title={WEEKDAY_LABELS[day]}>
+                <input
+                  type="checkbox"
+                  aria-label={WEEKDAY_LABELS[day]}
+                  checked={weekdays.includes(day)}
+                  onChange={(e) =>
+                    setWeekdays((prev) =>
+                      ALL_WEEKDAYS.filter((d) => (d === day ? e.target.checked : prev.includes(d))),
+                    )
+                  }
+                />
+                <span>{WEEKDAY_SHORT_LABELS[day]}</span>
+              </label>
+            ))}
+          </fieldset>
 
           <div className="grid-2-cols">
             <Input

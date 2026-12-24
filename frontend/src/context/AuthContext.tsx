@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ApiError,
   authApi,
@@ -20,6 +20,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [canSwitchOrganization, setCanSwitchOrganization] = useState(false);
   const [sessionVersion, setSessionVersion] = useState(0);
   const [sessionNotice, setSessionNotice] = useState<string | null>(null);
+  const [isOffline, setIsOffline] = useState(false);
   const epoch = useRef(0);
 
   useEffect(() => {
@@ -33,6 +34,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setSelection(null);
       setCanSwitchOrganization(false);
       setSessionVersion((value) => value + 1);
+      setIsOffline(false);
       setIsLoading(false);
     };
     window.addEventListener('storage', changedElsewhere);
@@ -92,46 +94,42 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setSessionVersion((value) => value + 1);
   };
 
-  useEffect(() => {
-    let active = true;
-    const attempt = epoch.current;
-    async function loadSession() {
-      const storedToken = getToken();
-      if (!storedToken) {
-        setIsLoading(false);
-        return;
-      }
-
-      try {
-        const response = await authApi.getMe();
-        if (!active || epoch.current !== attempt) return;
-        setUser(response.user);
-        setOrganization(response.organization ?? null);
-        setCanSwitchOrganization(response.canSwitchOrganization ?? false);
-        setTokenState(storedToken);
-      } catch (error) {
-        if (!active || epoch.current !== attempt) return;
-        console.error('Falha ao validar sessão salva:', error);
-        setUser(null);
-        setTokenState(null);
-        if (error instanceof ApiError && (error.status === 0 || error.status >= 500)) {
-          // Falha temporária: preserva o token para retomar a sessão ao recarregar a página.
-          setSessionNotice(
-            'Não foi possível conectar ao servidor. Recarregue a página em instantes.',
-          );
-        } else {
-          clearToken();
-        }
-      } finally {
-        if (active && epoch.current === attempt) setIsLoading(false);
-      }
+  const loadSession = useCallback(async () => {
+    const attempt = ++epoch.current;
+    const storedToken = getToken();
+    setIsOffline(false);
+    if (!storedToken) {
+      setIsLoading(false);
+      return;
     }
 
-    loadSession();
-    return () => {
-      active = false;
-    };
+    setIsLoading(true);
+    try {
+      const response = await authApi.getMe();
+      if (epoch.current !== attempt) return;
+      setUser(response.user);
+      setOrganization(response.organization ?? null);
+      setCanSwitchOrganization(response.canSwitchOrganization ?? false);
+      setTokenState(storedToken);
+    } catch (error) {
+      if (epoch.current !== attempt) return;
+      console.error('Falha ao validar sessão salva:', error);
+      setUser(null);
+      setTokenState(null);
+      if (error instanceof ApiError && (error.status === 0 || error.status >= 500)) {
+        // Falha temporária: preserva o token e oferece nova tentativa, sem exigir outro login.
+        setIsOffline(true);
+      } else {
+        clearToken();
+      }
+    } finally {
+      if (epoch.current === attempt) setIsLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    void loadSession();
+  }, [loadSession]);
 
   const login = async (credentials: { email: string; password: string }) => {
     const attempt = ++epoch.current;
@@ -144,9 +142,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return result;
   };
 
-  const loginWithGoogle = async (credential: string) => {
+  const loginWithGoogle = async (credential: string, password?: string) => {
     const attempt = ++epoch.current;
-    const result = await authApi.loginWithGoogle(credential);
+    const result = await authApi.loginWithGoogle(credential, password);
     if (attempt !== epoch.current) throw new Error('Operação de login cancelada.');
     if ('status' in result) {
       if (result.status === 'organization_selection_required') {
@@ -208,6 +206,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         canSwitchOrganization,
         sessionVersion,
         sessionNotice,
+        isOffline,
+        retrySession: loadSession,
         selectOrganization,
         beginOrganizationSwitch,
         cancelSelection: logout,

@@ -84,7 +84,10 @@ export async function apiFetch<T>(endpoint: string, options: RequestInit = {}): 
       headers,
     });
   } catch {
-    throw new ApiError('Não foi possível conectar à API. Verifique se o servidor está ativo.', 0);
+    throw new ApiError(
+      'Sem conexão com o servidor. Confira sua internet e tente novamente em instantes.',
+      0,
+    );
   }
   const ensureCurrentSession = () => {
     if (generation !== sessionGeneration || token !== getToken())
@@ -112,7 +115,10 @@ export async function apiFetch<T>(endpoint: string, options: RequestInit = {}): 
   ensureCurrentSession();
   if (!response.ok) {
     const errorBody = (data && typeof data === 'object' ? data : {}) as Partial<ApiErrorResponse>;
+    // Os detalhes dizem qual campo corrigir; a mensagem geral só diz que algo está errado.
+    const details = Object.values(errorBody.issues ?? {}).flat();
     const message =
+      details.join(' ') ||
       errorBody.message ||
       (typeof data === 'string' && data
         ? data

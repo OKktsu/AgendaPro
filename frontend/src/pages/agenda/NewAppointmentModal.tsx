@@ -38,6 +38,7 @@ export const NewAppointmentModal: React.FC<NewAppointmentModalProps> = ({
 
   // Availability state
   const [availableSlots, setAvailableSlots] = useState<string[]>([]);
+  const [worksOnDate, setWorksOnDate] = useState(true);
   const [isLoadingAvailability, setIsLoadingAvailability] = useState(false);
   const [availabilityError, setAvailabilityError] = useState<string | null>(null);
 
@@ -47,11 +48,13 @@ export const NewAppointmentModal: React.FC<NewAppointmentModalProps> = ({
 
   const today = getTodayDateString();
 
-  // Reinicia data e horário somente ao abrir: trocar cliente ou profissional não pode desfazê-los.
+  // Reinicia somente ao abrir: trocar de profissional não pode desfazer as outras escolhas.
+  // O cliente começa vazio, para ninguém reservar no nome do primeiro da lista sem perceber.
   useEffect(() => {
     if (isOpen) {
       const currentDay = getTodayDateString();
       setDate(defaultDate < currentDay ? currentDay : defaultDate);
+      setCustomerId('');
       setSelectedSlot('');
       setErrorMessage(null);
       setAvailabilityError(null);
@@ -61,15 +64,12 @@ export const NewAppointmentModal: React.FC<NewAppointmentModalProps> = ({
 
   useEffect(() => {
     if (!isOpen) return;
-    if (customers.length > 0 && !customerId) {
-      setCustomerId(customers[0].id);
-    }
     if (professionals.length > 0) {
       setProfessionalId((current) =>
         professionals.some((p) => p.id === current) ? current : professionals[0].id,
       );
     }
-  }, [isOpen, customers, professionals, customerId]);
+  }, [isOpen, professionals]);
 
   // Filtra serviços oferecidos pelo profissional selecionado
   const availableServices = useMemo<Service[]>(() => {
@@ -114,6 +114,7 @@ export const NewAppointmentModal: React.FC<NewAppointmentModalProps> = ({
         if (requestId !== latestRequest.current) return;
 
         setAvailableSlots(result.availableSlots || []);
+        setWorksOnDate(result.worksOnDate ?? true);
         setSelectedSlot((current) =>
           current && !result.availableSlots.includes(current) ? '' : current,
         );
@@ -223,7 +224,7 @@ export const NewAppointmentModal: React.FC<NewAppointmentModalProps> = ({
                 <option value="">Selecione um cliente</option>
                 {customers.map((c) => (
                   <option key={c.id} value={c.id}>
-                    {c.name} ({c.phone})
+                    {c.name} · {c.phone}
                   </option>
                 ))}
               </select>
@@ -315,7 +316,9 @@ export const NewAppointmentModal: React.FC<NewAppointmentModalProps> = ({
           ) : availableSlots.length === 0 ? (
             <p className="slots-empty">
               {professionalId && serviceId
-                ? 'Nenhum horário disponível para este profissional nesta data.'
+                ? worksOnDate
+                  ? 'Nenhum horário livre nesta data: os que restam já passaram, estão ocupados ou são curtos para este serviço.'
+                  : 'Este profissional não tem expediente neste dia da semana. Escolha outra data ou cadastre o horário em Equipe.'
                 : 'Selecione o profissional e o serviço para visualizar os horários livres.'}
             </p>
           ) : (

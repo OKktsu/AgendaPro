@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { appointmentsApi, customersApi, professionalsApi, servicesApi } from '../../api/index.js';
 import { Alert } from '../../components/common/Alert.js';
 import { Badge } from '../../components/common/Badge.js';
@@ -12,6 +12,8 @@ import {
   PhoneIcon,
   PlusIcon,
 } from '../../components/common/Icons.js';
+import { LoadError } from '../../components/common/LoadError.js';
+import { useAuth } from '../../context/useAuth.js';
 import type { Appointment, Customer, ProfessionalWithServices, Service } from '../../types/api.js';
 import {
   addDays,
@@ -36,7 +38,15 @@ import { NewAppointmentModal } from './NewAppointmentModal.js';
 const SESSION_VIEW_MODE_KEY = 'agendapro_agenda_view_mode';
 const WEEKDAY_NAMES = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'];
 
-export const AgendaPage: React.FC = () => {
+/** Reservas feitas em outro aparelho aparecem sozinhas, sem precisar recarregar a página. */
+const REFRESH_INTERVAL_MS = 60_000;
+
+interface AgendaPageProps {
+  onNavigate: (tab: 'services' | 'team') => void;
+}
+
+export const AgendaPage: React.FC<AgendaPageProps> = ({ onNavigate }) => {
+  const { user } = useAuth();
   const [viewMode, setViewMode] = useState<'DAY' | 'WEEK'>(() => {
     try {
       const saved = sessionStorage.getItem(SESSION_VIEW_MODE_KEY);
@@ -69,10 +79,30 @@ export const AgendaPage: React.FC = () => {
   const today = getTodayDateString();
   const weekStart = getWeekStart(selectedDate);
   const latestLoad = useRef(0);
+  const loadedWeek = useRef<string | null>(null);
+  const hasReferences = useRef(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadCount, setReloadCount] = useState(0);
+  const refresh = useCallback(() => setReloadCount((count) => count + 1), []);
 
-  // Clientes, equipe e serviços: uma vez por abertura da tela.
+  // Pausa enquanto um formulário está aberto, para não mexer nas opções durante o preenchimento.
+  const isBusy = isModalOpen || appointmentToCancel !== null;
   useEffect(() => {
+    if (isBusy) return;
+    const refreshIfVisible = () => {
+      if (document.visibilityState === 'visible') refresh();
+    };
+    const timer = window.setInterval(refreshIfVisible, REFRESH_INTERVAL_MS);
+    document.addEventListener('visibilitychange', refreshIfVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', refreshIfVisible);
+    };
+  }, [isBusy, refresh]);
+
+  // Clientes, equipe e serviços. Falhas ao atualizar em segundo plano mantêm o que já está na tela.
+  useEffect(() => {
+    let active = true;
     async function loadReferences() {
       try {
         const [custsData, profsData, svcsData] = await Promise.all([
@@ -80,41 +110,57 @@ export const AgendaPage: React.FC = () => {
           professionalsApi.list(),
           servicesApi.list(),
         ]);
+        if (!active) return;
+        hasReferences.current = true;
         setCustomers(custsData);
         setProfessionals(profsData);
         setServices(svcsData);
       } catch (err: unknown) {
+        if (!active || hasReferences.current) return;
         const error = err as { message?: string };
-        setErrorMessage(error.message || 'Falha ao carregar dados da agenda.');
+        setLoadError(error.message || 'Falha ao carregar dados da agenda.');
       } finally {
-        setIsLoadingReferences(false);
+        if (active) setIsLoadingReferences(false);
       }
     }
     loadReferences();
-  }, []);
+    return () => {
+      active = false;
+    };
+  }, [reloadCount]);
 
   // Reservas: somente a semana visível, em vez de todo o histórico da empresa.
   useEffect(() => {
     async function loadWeek() {
       const loadId = ++latestLoad.current;
-      setIsLoading(true);
+      setIsLoading(loadedWeek.current !== weekStart);
       try {
         const data = await appointmentsApi.list({
           startDate: weekStart,
           endDate: addDays(weekStart, 6),
         });
-        if (loadId === latestLoad.current) setAppointments(data);
-      } catch (err: unknown) {
         if (loadId !== latestLoad.current) return;
+        loadedWeek.current = weekStart;
+        setAppointments(data);
+        if (hasReferences.current) setLoadError(null);
+      } catch (err: unknown) {
+        if (loadId !== latestLoad.current || loadedWeek.current === weekStart) return;
         const error = err as { message?: string };
+        loadedWeek.current = null;
         setAppointments([]);
-        setErrorMessage(error.message || 'Falha ao carregar reservas da semana.');
+        setLoadError(error.message || 'Falha ao carregar reservas da semana.');
       } finally {
         if (loadId === latestLoad.current) setIsLoading(false);
       }
     }
     loadWeek();
   }, [weekStart, reloadCount]);
+
+  const retryLoad = () => {
+    setLoadError(null);
+    setIsLoadingReferences(!hasReferences.current);
+    refresh();
+  };
 
   const handleViewModeChange = (mode: 'DAY' | 'WEEK') => {
     setViewMode(mode);
@@ -265,6 +311,7 @@ export const AgendaPage: React.FC = () => {
       setAppointments((prev) => prev.map((apt) => (apt.id === updated.id ? updated : apt)));
       setSuccessMessage('Reserva cancelada com sucesso!');
       setAppointmentToCancel(null);
+      refresh();
     } catch (err: unknown) {
       const error = err as { message?: string };
       setErrorMessage(error.message || 'Erro ao cancelar reserva.');
@@ -277,7 +324,7 @@ export const AgendaPage: React.FC = () => {
   const handleAppointmentCreated = (newAppointment: Appointment) => {
     setAppointments((prev) => [...prev, newAppointment]);
     // Uma busca iniciada antes da reserva não a contém e a apagaria da lista ao responder.
-    if (isLoading) setReloadCount((count) => count + 1);
+    refresh();
     // Mostra a reserva criada mesmo que a data escolhida no formulário seja outra.
     setSelectedDate(getAppointmentDateString(newAppointment.startsAt));
     setSelectedProfessionalFilter((current) =>
@@ -398,9 +445,7 @@ export const AgendaPage: React.FC = () => {
               </Button>
             </div>
           ) : (
-            <div className="inspector-cancelled-notice">
-              Esta reserva foi cancelada e o horário está livre para novos agendamentos.
-            </div>
+            <div className="inspector-cancelled-notice">Esta reserva foi cancelada.</div>
           )}
         </div>
       </div>
@@ -589,13 +634,22 @@ export const AgendaPage: React.FC = () => {
           <div className="btn-spinner" style={{ width: 32, height: 32 }} />
           <span>Carregando agenda...</span>
         </div>
+      ) : loadError ? (
+        <LoadError message={loadError} onRetry={retryLoad} />
       ) : viewMode === 'DAY' ? (
         /* VISÃO DIÁRIA */
         timelineColumns.length === 0 ? (
           <EmptyState
             icon={<CalendarIcon size={48} />}
             title="Sua agenda ainda não tem profissionais"
-            description="Cadastre a equipe, os serviços e os horários de trabalho para começar a receber reservas."
+            description="Para receber reservas: 1) cadastre os serviços; 2) cadastre a equipe, com os serviços e os horários de cada pessoa; 3) cadastre os clientes."
+            action={
+              user?.role === 'OWNER' && (
+                <Button onClick={() => onNavigate(services.length === 0 ? 'services' : 'team')}>
+                  {services.length === 0 ? 'Cadastrar serviços' : 'Cadastrar equipe'}
+                </Button>
+              )
+            }
           />
         ) : (
           <div
@@ -717,7 +771,10 @@ export const AgendaPage: React.FC = () => {
       {/* Modal de Novo Agendamento */}
       <NewAppointmentModal
         isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
+        onClose={() => {
+          setIsModalOpen(false);
+          refresh();
+        }}
         defaultDate={selectedDate}
         defaultProfessionalId={bookingProfessionalId}
         customers={customers}

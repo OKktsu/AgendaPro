@@ -84,16 +84,17 @@ describe('Formatadores do Frontend (AgendaPro)', () => {
       expect(parseReaisToCents('1.250,50')).toBe(125050);
     });
 
-    it('converte números diretamente', () => {
-      expect(parseReaisToCents(85)).toBe(8500);
-      expect(parseReaisToCents(85.5)).toBe(8550);
+    it('aceita espaço como separador de milhar', () => {
+      expect(parseReaisToCents('1 250,00')).toBe(125000);
+      expect(parseReaisToCents('0')).toBe(0);
     });
 
-    it('retorna 0 para entradas inválidas ou vazias', () => {
-      expect(parseReaisToCents('')).toBe(0);
-      expect(parseReaisToCents('invalido')).toBe(0);
-      expect(parseReaisToCents(-10)).toBe(0);
-    });
+    it.each(['', 'cinquenta', 'abc', '-50', '85 50', '12a', '1,250.50', '85,123', '1.25.0'])(
+      'recusa "%s" em vez de adivinhar um valor',
+      (value) => {
+        expect(parseReaisToCents(value)).toBeNull();
+      },
+    );
   });
 
   describe('formatDateDisplay', () => {

@@ -5,8 +5,15 @@ import { type AuthenticatedUser, signJwt } from './jwt.js';
 import { verifyPassword } from './register.js';
 
 export const loginBodySchema = z.object({
-  email: z.string().trim().email().max(254),
-  password: z.string().min(1).max(72),
+  email: z
+    .string()
+    .trim()
+    .email('Informe um e-mail válido.')
+    .max(254, 'O e-mail deve ter no máximo 254 caracteres.'),
+  password: z
+    .string()
+    .min(1, 'Informe a senha.')
+    .max(72, 'A senha deve ter no máximo 72 caracteres.'),
 });
 
 export class InvalidCredentialsError extends Error {

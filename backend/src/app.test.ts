@@ -4,6 +4,7 @@ import { EmailAlreadyRegisteredError } from './auth/register.js';
 import { InvalidCredentialsError } from './auth/login.js';
 import {
   GoogleAuthenticationUnavailableError,
+  GooglePasswordRequiredError,
   InvalidGoogleCredentialError,
 } from './auth/google.js';
 import { signJwt } from './auth/jwt.js';
@@ -258,7 +259,36 @@ describe('POST /auth/google', () => {
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual({ token: 'jwt.google', user });
     expect(verifyGoogleCredential).toHaveBeenCalledWith('signed-google-token', 'google-client-id');
-    expect(loginWithGoogle).toHaveBeenCalledWith(identity, 'google-route-test-secret');
+    expect(loginWithGoogle).toHaveBeenCalledWith(identity, 'google-route-test-secret', undefined);
+  });
+
+  it('asks for the password before linking Google to an existing account', async () => {
+    const loginWithGoogle = vi
+      .fn()
+      .mockRejectedValueOnce(new GooglePasswordRequiredError())
+      .mockRejectedValueOnce(new InvalidCredentialsError());
+    const app = buildApp({
+      googleClientId: 'google-client-id',
+      verifyGoogleCredential: vi.fn().mockResolvedValue(identity),
+      loginWithGoogle,
+      jwtSecret: 'google-route-test-secret',
+    });
+    apps.add(app);
+    const send = (payload: object) => app.inject({ method: 'POST', url: '/auth/google', payload });
+
+    const first = await send({ credential: 'signed-google-token' });
+    expect(first.statusCode).toBe(200);
+    expect(first.json()).toMatchObject({ status: 'password_required' });
+    expect(first.json()).not.toHaveProperty('token');
+
+    const wrong = await send({ credential: 'signed-google-token', password: 'errada' });
+    expect(wrong.statusCode).toBe(401);
+    expect(wrong.json()).toEqual({ message: 'Senha incorreta.' });
+    expect(loginWithGoogle).toHaveBeenLastCalledWith(
+      identity,
+      'google-route-test-secret',
+      'errada',
+    );
   });
 
   it('rejects malformed credentials before calling Google verification', async () => {

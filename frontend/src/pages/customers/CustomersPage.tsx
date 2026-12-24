@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { customersApi } from '../../api/index.js';
 import { Alert } from '../../components/common/Alert.js';
 import { Button } from '../../components/common/Button.js';
@@ -13,6 +13,7 @@ import {
   UsersIcon,
 } from '../../components/common/Icons.js';
 import { Input } from '../../components/common/Input.js';
+import { LoadError } from '../../components/common/LoadError.js';
 import { Modal } from '../../components/common/Modal.js';
 import type { Customer } from '../../types/api.js';
 import { formatShortDate, getAppointmentDateString } from '../../utils/formatters.js';
@@ -21,6 +22,8 @@ import { getInitials, toneByText } from '../../utils/tone.js';
 export const CustomersPage: React.FC = () => {
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const latestLoad = useRef(0);
   const [searchQuery, setSearchQuery] = useState('');
 
   // Create modal states
@@ -43,15 +46,19 @@ export const CustomersPage: React.FC = () => {
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
   const loadCustomers = useCallback(async (search?: string) => {
+    // A resposta atrasada de uma busca anterior não pode substituir a da atual.
+    const loadId = ++latestLoad.current;
     setIsLoading(true);
+    setLoadError(null);
     try {
       const data = await customersApi.list(search);
-      setCustomers(data);
+      if (loadId === latestLoad.current) setCustomers(data);
     } catch (err: unknown) {
+      if (loadId !== latestLoad.current) return;
       const error = err as { message?: string };
-      setErrorMessage(error.message || 'Falha ao carregar lista de clientes.');
+      setLoadError(error.message || 'Falha ao carregar lista de clientes.');
     } finally {
-      setIsLoading(false);
+      if (loadId === latestLoad.current) setIsLoading(false);
     }
   }, []);
 
@@ -80,7 +87,7 @@ export const CustomersPage: React.FC = () => {
       return;
     }
 
-    if (phone.trim().length < 8) {
+    if (phone.replace(/\D/g, '').length < 8) {
       setErrorMessage('O telefone deve ter pelo menos 8 dígitos.');
       return;
     }
@@ -123,7 +130,7 @@ export const CustomersPage: React.FC = () => {
       return;
     }
 
-    if (editPhone.trim().length < 8) {
+    if (editPhone.replace(/\D/g, '').length < 8) {
       setErrorMessage('O telefone deve ter pelo menos 8 dígitos.');
       return;
     }
@@ -221,6 +228,8 @@ export const CustomersPage: React.FC = () => {
           <div className="btn-spinner" style={{ width: 32, height: 32 }} />
           <span>Carregando clientes...</span>
         </div>
+      ) : loadError ? (
+        <LoadError message={loadError} onRetry={() => loadCustomers(searchQuery)} />
       ) : customers.length === 0 ? (
         searchQuery.trim() ? (
           <EmptyState

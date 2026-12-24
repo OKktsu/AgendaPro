@@ -9,12 +9,27 @@ import type { GoogleIdentity } from './google.js';
 
 const scrypt = promisify(scryptCallback);
 
-export const newPasswordSchema = z.string().min(8).max(72);
+export const newPasswordSchema = z
+  .string()
+  .min(8, 'A senha deve ter no mínimo 8 caracteres.')
+  .max(72, 'A senha deve ter no máximo 72 caracteres.');
 
 export const registerBodySchema = z.object({
-  organizationName: z.string().trim().min(2).max(120),
-  name: z.string().trim().min(2).max(120),
-  email: z.string().trim().email().max(254),
+  organizationName: z
+    .string()
+    .trim()
+    .min(2, 'O nome da empresa deve ter no mínimo 2 caracteres.')
+    .max(120, 'O nome da empresa deve ter no máximo 120 caracteres.'),
+  name: z
+    .string()
+    .trim()
+    .min(2, 'Seu nome deve ter no mínimo 2 caracteres.')
+    .max(120, 'Seu nome deve ter no máximo 120 caracteres.'),
+  email: z
+    .string()
+    .trim()
+    .email('Informe um e-mail válido.')
+    .max(254, 'O e-mail deve ter no máximo 254 caracteres.'),
   password: newPasswordSchema,
   googleCredential: z.string().min(1).max(10_000).optional(),
 });
