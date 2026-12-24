@@ -7,7 +7,9 @@ services:
     # Mesma região do banco no Supabase (us-east-1). Não pode ser alterada depois.
     region: virginia
     branch: main
-    autoDeployTrigger: checksPass
+    # A main só recebe PRs já testados, e o merge automático não roda o CI de novo nela: com
+    # checksPass, o Render pode ficar esperando uma verificação que nunca começa.
+    autoDeployTrigger: commit
     healthCheckPath: /health
     # Aplica as migrations antes de iniciar: o plano gratuito não tem preDeployCommand.
     dockerCommand: npm --prefix backend run start:migrate
